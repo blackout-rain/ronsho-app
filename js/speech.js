@@ -10,8 +10,75 @@ let speechPreparing = false;
 let speechPrepareId = 0;
 // 今読んでいる部分（'title' か 'body'）。読み直すときはこの部分の頭から読む
 let speechPart = 'title';
-// ほかのアプリの音で止めたとき、▶で続きから読む部分（無ければ null＝タイトルから）
+// 一時停止・ほかのアプリの音で止めたとき、▶で続きから読む部分（無ければ null＝タイトルから）
 let speechResumePart = null;
+// 本文の続きから読むときの位置（読み上げ用に整えた本文の文字の番号。止めたときに読んでいた文の頭）
+let speechResumeOffset = 0;
+// 今読んでいる本文（読み上げ用に整えた文）と、最後に届いた区切り（onboundary）の位置。
+// 一時停止したとき、読んでいた文の頭を求めるのに使う
+let speechBodyText = '';
+let speechBodyCharIndex = -1;
+// iPadでは speechSynthesis の pause()/resume() が当てにならない（再開しても黙ったまま・一時停止の
+// まま固まる。v34.4の記録で確認）。そこで一時停止は「止めて、読んでいた文の頭を覚えておく」にし、
+// ▶でその文の頭から読み直す（v34.5）。文の区切りは「。」「！」「？」と改行
+function speechSentenceStart(text, idx) {
+  const s = String(text || '');
+  if (!(idx > 0) || s.length === 0) return 0;
+  let k = Math.min(Math.floor(idx), s.length) - 1;
+  while (k >= 0 && !/[。．！？!?\n]/.test(s[k])) k--;
+  let start = k + 1;
+  while (start < s.length && /\s/.test(s[start])) start++;
+  // 最後の文を読み終えたところで止めたときは、最後の文の頭から
+  if (start >= s.length) return k > 0 ? speechSentenceStart(s, k) : 0;
+  return start;
+}
+// 今の部分（タイトル・本文）で、読み直すならどこからか（本文なら読んでいた文の頭）
+function speechCurrentOffset(part) {
+  return part === 'body' ? speechSentenceStart(speechBodyText, speechBodyCharIndex) : 0;
+}
+function rememberSpeechResumePoint(part) {
+  speechResumePart = part || speechPart;
+  speechResumeOffset = speechCurrentOffset(speechResumePart);
+}
+function speechResumeLabel() {
+  if (speechResumePart !== 'body') return 'タイトル';
+  return speechResumeOffset > 0 ? '本文の続き（読んでいた文の頭）' : '本文';
+}
+// ロック画面・コントロールセンター・イヤホンなど、システムから届く再生・一時停止の指示（Media Session）。
+// iPadでは、読み上げの声や無音の音声が鳴り始めた直後に、だれも押していないのにシステムから
+// 「一時停止」の指示が届く（v34.4の記録で確認：▶の0.1〜1.2秒後）。これに従っていたため、▶を押す
+// たびに止まり、再生→一時停止を繰り返していた（v34.5で修正）。自分で音を鳴らし始めてからこの時間の
+// うちに届いた一時停止・停止の指示は聞かない
+const SPEECH_SYSTEM_PAUSE_IGNORE_MS = 3000;
+let speechOwnSoundStartAt = 0;
+function markSpeechOwnSoundStart() {
+  speechOwnSoundStartAt = Date.now();
+}
+// 'run'＝指示に従う、'ignore'＝聞かない
+function speechSystemCommandVerdict(action, now, ownStartAt, playing) {
+  if (action === 'play') return playing ? 'ignore' : 'run';
+  if (action === 'pause' && !playing) return 'ignore';
+  if (playing && now - ownStartAt <= SPEECH_SYSTEM_PAUSE_IGNORE_MS) return 'ignore';
+  return 'run';
+}
+function onSpeechSystemCommand(action) {
+  const name = action === 'play' ? '再生' : action === 'pause' ? '一時停止' : '停止';
+  const v = speechSystemCommandVerdict(action, Date.now(), speechOwnSoundStartAt, speechIsPlaying);
+  if (v === 'ignore') {
+    if (speechIsPlaying || action === 'play') {
+      speechLogAdd('システム（ロック画面・イヤホンなど）から' + name + 'の指示が来たが、'
+        + (action === 'play' ? 'もう読み上げ中なので' : '音を鳴らし始めた直後なので（iPadが自分で送ってくる）') + '聞かない');
+    }
+    if (speechIsPlaying) {
+      try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
+    }
+    return;
+  }
+  speechLogAdd('システム（ロック画面・イヤホンなど）から' + name + 'の指示が来た');
+  if (action === 'play') startSpeech('system');
+  else if (action === 'pause') pauseSpeech('system');
+  else stopSpeech();
+}
 // 話しかけ（発話）の組の番号。自分で止めた・次へ進んだ後に、古い発話から遅れて届いた
 // 「終わった」「切られた」の知らせを無視するために使う
 let speechRunId = 0;
@@ -186,6 +253,7 @@ function speechWatchdogTick() {
   if (synth.paused && !speechResumeTried) {
     speechResumeTried = true;
     speechLogAdd('見張り役：一時停止で固まっていたので再開する');
+    markSpeechOwnSoundStart();
     try { synth.resume(); } catch (e) {}
     return;
   }
@@ -199,7 +267,7 @@ function speechWatchdogTick() {
   }
   speechStallRetries++;
   speechLogAdd('見張り役：声が止まっていたので' + speechPartLabel(speechPart) + 'から読み直す（' + speechAudioStateText() + '）');
-  speakCurrentEntry(speechPart);
+  speakCurrentEntry(speechPart, speechCurrentOffset(speechPart));
 }
 function startSpeechKeepAlive() {
   stopSpeechKeepAlive();
@@ -409,6 +477,7 @@ const SPEECH_AUDIO_READY_MAX_MS = 1500;
 let speechSilentAudioConfirmed = false;
 function onSpeechSilentAudioPlaying() {
   speechSilentAudioConfirmed = true;
+  markSpeechOwnSoundStart();
   if (speechIsPlaying) speechLogAdd('無音の音声が流れ始めた');
 }
 // 無音の音声が止められたあと、読み上げの声の様子から次の手を決める。
@@ -503,9 +572,9 @@ function setupSpeechMediaSession() {
   if (speechMediaSessionReady) return;
   speechMediaSessionReady = true;
   const handlers = {
-    play: () => startSpeech(),
-    pause: () => pauseSpeech(),
-    stop: () => stopSpeech(),
+    play: () => onSpeechSystemCommand('play'),
+    pause: () => onSpeechSystemCommand('pause'),
+    stop: () => onSpeechSystemCommand('stop'),
     nexttrack: () => speechStep(1),
     previoustrack: () => speechStep(-1)
   };
@@ -784,7 +853,7 @@ function recoverStalledSpeech() {
   speechLogAdd('画面に戻ったら声が止まっていたので' + speechPartLabel(speechPart) + 'から読み直す');
   speechStallRetries = 0;
   startSpeechBackgroundAudio();
-  speakCurrentEntry(speechPart);
+  speakCurrentEntry(speechPart, speechCurrentOffset(speechPart));
 }
 document.addEventListener('visibilitychange', () => {
   if (speechIsPlaying) speechLogAdd(document.visibilityState === 'visible' ? '画面に戻った' : '画面から離れた（ほかのアプリ・画面オフ）');
@@ -977,6 +1046,9 @@ function advanceSpeechAfterEntry() {
   if (!speechIsPlaying) return;
   speechStallRetries = 0;
   speechLateRetries = 0;
+  // 次に読むのは（次の・同じ）論証のタイトル。この間に一時停止したら、▶でタイトルから読む
+  speechPart = 'title';
+  speechBodyCharIndex = -1;
   const loopSel = document.getElementById('speechLoopSelect');
   const loopMode = loopSel ? loopSel.value : 'none';
   if (loopMode === 'one') {
@@ -1039,8 +1111,9 @@ function handleSpeechUtteranceError(evt, runId, part) {
   if (speechInterruptAction(Date.now(), speechStartedAt, speechInterruptRetries) === 'retry') {
     speechInterruptRetries++;
     speechLogAdd('▶の直後なので' + speechPartLabel(part) + 'から読み直す');
+    const offset = speechCurrentOffset(part);
     scheduleSpeechGap(() => {
-      if (speechIsPlaying && runId === speechRunId) speakCurrentEntry(part);
+      if (speechIsPlaying && runId === speechRunId) speakCurrentEntry(part, offset);
     }, SPEECH_INTERRUPT_RETRY_MS);
     return;
   }
@@ -1051,7 +1124,7 @@ function handleSpeechUtteranceError(evt, runId, part) {
     if (v === 'retry') {
       speechLateRetries++;
       speechLogAdd('無音の音声は流れたまま（ほかのアプリではない）ので、' + speechPartLabel(part) + 'から読み直す');
-      speakCurrentEntry(part);
+      speakCurrentEntry(part, speechCurrentOffset(part));
       return;
     }
     speechLogAdd('ほかのアプリに切り替わったと見なす（' + speechAudioStateText() + '）');
@@ -1063,7 +1136,7 @@ function handleSpeechUtteranceError(evt, runId, part) {
 function pauseSpeechByOtherAudio(part) {
   if (!speechIsPlaying) return;
   speechLogAdd('⏸ 読み上げを止めた（ほかのアプリの音に切り替わったと見なした）');
-  speechResumePart = part || speechPart;
+  rememberSpeechResumePoint(part || speechPart);
   speechIsPlaying = false;
   speechPreparing = false;
   speechRunId++;
@@ -1072,10 +1145,10 @@ function pauseSpeechByOtherAudio(part) {
   try { window.speechSynthesis.cancel(); } catch (e) {}
   releaseSpeechWakeLock();
   stopSpeechBackgroundAudio();
-  renderSpeechStatus('⏸ ほかのアプリの音（作業用BGMなど）に切り替わったので、読み上げを止めました。「▶ 再生」を押すと、この論証の' + (speechResumePart === 'body' ? '本文' : 'タイトル') + 'から読みます。');
+  renderSpeechStatus('⏸ ほかのアプリの音（作業用BGMなど）に切り替わったので、読み上げを止めました。「▶ 再生」を押すと、この論証の' + speechResumeLabel() + 'から読みます。');
 }
-// startPart が 'body' なら、タイトルをとばして本文から読む
-function speakCurrentEntry(startPart) {
+// startPart が 'body' なら、タイトルをとばして本文から読む（bodyOffset があれば本文のその位置から）
+function speakCurrentEntry(startPart, bodyOffset) {
   if (!speechSupported()) {
     renderSpeechStatus('お使いのブラウザは読み上げ機能に対応していません。');
     return;
@@ -1092,40 +1165,60 @@ function speakCurrentEntry(startPart) {
   try { if (synth.paused) synth.resume(); } catch (err) {}
   const rateSel = document.getElementById('speechRateSelect');
   const rate = rateSel ? Number(rateSel.value) || 1 : 1;
-  const speakBody = () => {
+  const speakBody = (offset) => {
     if (!speechIsPlaying || runId !== speechRunId) return;
     speechPart = 'body';
-    const bodyUtterance = new SpeechSynthesisUtterance(speechTextFor(e.body));
+    const text = speechTextFor(e.body);
+    // 読み方辞書を直した等で本文が短くなっていたら頭から
+    const from = offset > 0 && offset < text.length ? offset : 0;
+    speechBodyText = text;
+    speechBodyCharIndex = from;
+    const bodyUtterance = new SpeechSynthesisUtterance(from > 0 ? text.slice(from) : text);
     // 読み上げ中に声を選び直したときも、本文から新しい声になるよう、ここで当てる
     applySpeechVoice(bodyUtterance);
     bodyUtterance.rate = rate;
-    bodyUtterance.onstart = () => { if (runId === speechRunId) speechLogAdd('話し始めた（本文）'); };
+    bodyUtterance.onstart = () => {
+      if (runId !== speechRunId) return;
+      markSpeechOwnSoundStart();
+      speechLogAdd('話し始めた（本文' + (from > 0 ? '・続きから' : '') + '）');
+    };
+    bodyUtterance.onboundary = (evt) => {
+      if (runId !== speechRunId || !evt || typeof evt.charIndex !== 'number') return;
+      speechBodyCharIndex = from + evt.charIndex;
+    };
     bodyUtterance.onend = () => {
       if (runId !== speechRunId) return;
       speechLogAdd('読み終わった（本文）');
       advanceSpeechAfterEntry();
     };
     bodyUtterance.onerror = (evt) => handleSpeechUtteranceError(evt, runId, 'body');
+    markSpeechOwnSoundStart();
     synth.speak(bodyUtterance);
   };
   renderSpeechStatus('🔊 読み上げ中… (' + (speechIndex + 1) + ' / ' + speechQueue.length + ')');
   startSpeechKeepAlive();
   setupSpeechMediaSession();
   if (startPart === 'body') {
-    speakBody();
+    speakBody(bodyOffset || 0);
     return;
   }
   speechPart = 'title';
+  speechBodyCharIndex = -1;
   const titleUtterance = new SpeechSynthesisUtterance(speechTextFor(e.title));
   applySpeechVoice(titleUtterance);
   titleUtterance.rate = rate;
-  titleUtterance.onstart = () => { if (runId === speechRunId) speechLogAdd('話し始めた（タイトル）'); };
+  titleUtterance.onstart = () => {
+    if (runId !== speechRunId) return;
+    markSpeechOwnSoundStart();
+    speechLogAdd('話し始めた（タイトル）');
+  };
   titleUtterance.onend = () => {
     if (!speechIsPlaying || runId !== speechRunId) return;
     speechLogAdd('読み終わった（タイトル）');
-    scheduleSpeechGap(speakBody, SPEECH_TITLE_BODY_PAUSE_MS);
+    scheduleSpeechGap(() => speakBody(0), SPEECH_TITLE_BODY_PAUSE_MS);
   };
   titleUtterance.onerror = (evt) => handleSpeechUtteranceError(evt, runId, 'title');
+  markSpeechOwnSoundStart();
   synth.speak(titleUtterance);
 }
 // iPhone・iPadでは、ページで最初の読み上げは画面を押した瞬間に始めないと声が出ない。
@@ -1138,12 +1231,13 @@ function unlockSpeechSynthesis() {
     window.speechSynthesis.speak(u);
   } catch (e) {}
 }
-function startSpeech() {
+// source が 'system' なら、ロック画面・イヤホンなどシステムからの指示（記録に書き分けるため。
+// ボタンから呼ばれたときはクリックの知らせが渡る）
+function startSpeech(source) {
   if (!speechSupported()) {
     renderSpeechStatus('お使いのブラウザは読み上げ機能に対応していません。');
     return;
   }
-  const synth = window.speechSynthesis;
   acquireSpeechWakeLock();
   speechStallRetries = 0;
   speechInterruptRetries = 0;
@@ -1151,27 +1245,21 @@ function startSpeech() {
   speechResumeTried = false;
   speechStartedAt = Date.now();
   speechSilentPauseCheckId++;
-  speechLogAdd('▶ 再生を押した（' + speechAudioStateText() + '）');
-  // 一時停止から続ける（ほかのアプリの音で止めたときは、止めた部分の頭から読み直す）
-  const resumePaused = !speechResumePart && speechQueue.length > 0 && synth.paused && (synth.speaking || synth.pending);
-  if (!resumePaused) {
-    if (speechQueue.length === 0) {
-      speechQueue = buildSpeechQueue();
-      speechIndex = 0;
-      speechResumePart = null;
-    } else {
-      speechIndex = Math.min(speechIndex, speechQueue.length - 1);
-    }
+  markSpeechOwnSoundStart();
+  speechLogAdd((source === 'system' ? '▶ システムから再生した' : '▶ 再生を押した') + '（' + speechAudioStateText() + '）');
+  // 読み上げ中（声が出ずに固まっているなど）に▶を押したら、今読んでいる文の頭から読み直す
+  if (speechIsPlaying && !speechPreparing && speechQueue.length > 0) rememberSpeechResumePoint(speechPart);
+  if (speechQueue.length === 0) {
+    speechQueue = buildSpeechQueue();
+    speechIndex = 0;
+    speechResumePart = null;
+    speechResumeOffset = 0;
+  } else {
+    speechIndex = Math.min(speechIndex, speechQueue.length - 1);
   }
   speechIsPlaying = true;
+  // 一時停止の続きも、止めた文の頭から新しく話しかける（pause()/resume() は使わない。v34.5）
   const go = () => {
-    if (resumePaused) {
-      try { synth.resume(); } catch (e) {}
-      startSpeechKeepAlive();
-      setupSpeechMediaSession();
-      renderSpeechStatus('🔊 読み上げ中… (' + (speechIndex + 1) + ' / ' + speechQueue.length + ')');
-      return;
-    }
     if (speechQueue.length === 0) {
       // 読む論証が無い（科目・分野などの絞り込みで0件）。カードに案内が出る
       speechIsPlaying = false;
@@ -1183,9 +1271,11 @@ function startSpeech() {
       return;
     }
     const part = speechResumePart || 'title';
+    const offset = part === 'body' ? speechResumeOffset : 0;
     speechResumePart = null;
+    speechResumeOffset = 0;
     renderSpeechCurrentCard();
-    speakCurrentEntry(part);
+    speakCurrentEntry(part, offset);
   };
   const ready = startSpeechBackgroundAudio();
   if (!ready) {
@@ -1194,11 +1284,11 @@ function startSpeech() {
   }
   // 無音の音声が流れ始め、音の切り替えが落ち着いてから話し始める（作業用BGMなどを
   // 止める切り替えの最中に話し始めると、声が切られて黙ってしまうため）
-  if (!resumePaused) unlockSpeechSynthesis();
+  unlockSpeechSynthesis();
   speechPreparing = true;
   const prepareId = ++speechPrepareId;
   renderSpeechStatus('🔊 読み上げの準備中…');
-  if (!resumePaused) renderSpeechCurrentCard();
+  renderSpeechCurrentCard();
   ready.then(() => {
     setTimeout(() => {
       if (prepareId !== speechPrepareId || !speechPreparing || !speechIsPlaying) return;
@@ -1208,17 +1298,26 @@ function startSpeech() {
     }, SPEECH_AUDIO_SETTLE_MS);
   });
 }
-function pauseSpeech() {
+// 一時停止：iPadでは speechSynthesis の pause()/resume() が当てにならない（再開しても黙ったまま、
+// 一時停止のまま固まる）ため、声は止めて（cancel）、読んでいた文の頭を覚えておき、▶でそこから読む（v34.5）
+function pauseSpeech(source) {
   if (!speechSupported()) return;
-  if (speechIsPlaying) speechLogAdd('⏸ 一時停止を押した');
+  if (speechIsPlaying) {
+    speechLogAdd(source === 'system' ? '⏸ システムからの一時停止で止めた' : '⏸ 一時停止を押した');
+    // 準備中（まだ話し始めていない）なら、▶で読む予定の部分をそのまま残す
+    if (!speechPreparing) rememberSpeechResumePoint(speechPart);
+  }
   speechIsPlaying = false;
   speechPreparing = false;
+  speechRunId++;
   clearSpeechGapTimer();
   stopSpeechKeepAlive();
-  window.speechSynthesis.pause();
+  const synth = window.speechSynthesis;
+  try { synth.cancel(); } catch (e) {}
+  try { if (synth.paused) synth.resume(); } catch (e) {}
   releaseSpeechWakeLock();
   stopSpeechBackgroundAudio();
-  renderSpeechStatus('⏸ 一時停止中');
+  renderSpeechStatus('⏸ 一時停止中（▶ 再生で' + speechResumeLabel() + 'から読みます）');
 }
 function stopSpeech() {
   if (!speechSupported()) return;
@@ -1226,12 +1325,13 @@ function stopSpeech() {
   speechIsPlaying = false;
   speechPreparing = false;
   speechResumePart = null;
+  speechResumeOffset = 0;
   speechRunId++;
   clearSpeechGapTimer();
   stopSpeechKeepAlive();
   const synth = window.speechSynthesis;
   synth.cancel();
-  // 一時停止のまま止めると、次の▶で「続きから」と見なされて声が出ないため解いておく
+  // 一時停止のまま止めると、次の▶で声が出ないことがあるため解いておく
   try { if (synth.paused) synth.resume(); } catch (e) {}
   releaseSpeechWakeLock();
   stopSpeechBackgroundAudio();
@@ -1243,6 +1343,7 @@ function speechStep(delta) {
   speechIsPlaying = false;
   speechPreparing = false;
   speechResumePart = null;
+  speechResumeOffset = 0;
   speechRunId++;
   clearSpeechGapTimer();
   window.speechSynthesis.cancel();
