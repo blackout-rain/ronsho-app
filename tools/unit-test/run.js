@@ -681,6 +681,99 @@ console.log('\n■ 読み上げ：声と無音の音声がぶつかっても止�
   sp('speechIsPlaying = false;');
 }
 
+console.log('\n■ 読み上げ：システムからの一時停止で止めない・一時停止は文の頭から続ける（v34.5）');
+{
+  const sp = loadApp(['js/core.js', 'js/speech.js']);
+  // ユーザーの報告（v34.4、iPad）：▶を押しても止まり、再生→一時停止を繰り返す。読み上げの記録では、
+  // だれも押していないのに▶の0.1〜1.2秒後に「一時停止」が届いていた（システム＝Media Session からの指示）。
+  // また、一時停止→▶（pause()/resume()）の後に「声=一時停止」のまま・黙ったままになっていた
+  const st = sp('speechSentenceStart');
+  const T = '一文目。二文目です。三文目';
+  eq('読んでいた文の頭（途中）', st(T, 7), 4);
+  eq('文の頭ちょうどならそこから', st(T, 4), 4);
+  eq('最初の文なら頭から', [st(T, 2), st(T, 0), st(T, -1)], [0, 0, 0]);
+  eq('改行・空白で始まる文は空白をとばす', st('あ。\n  いう', 6), 5);
+  eq('最後の文を読み終えたところなら最後の文の頭から', [st('あ。い。', 4), st('あい。', 3)], [2, 0]);
+  eq('本文より先の位置でも壊れない', st(T, 999), 10);
+  eq('空の本文', st('', 3), 0);
+
+  const cmd = sp('speechSystemCommandVerdict');
+  eq('音を鳴らし始めた直後に届いた一時停止は聞かない（iPadが自分で送ってくる）', [cmd('pause', 10000 + 100, 10000, true), cmd('pause', 10000 + 1200, 10000, true)], ['ignore', 'ignore']);
+  eq('しばらく読んだ後の一時停止（ロック画面・イヤホン）には従う', cmd('pause', 10000 + 5000, 10000, true), 'run');
+  eq('止まっているときの一時停止は何もしない', cmd('pause', 10000 + 100, 10000, false), 'ignore');
+  eq('直後の停止も聞かない・止まっているときの停止は従う', [cmd('stop', 10000 + 500, 10000, true), cmd('stop', 10000 + 500, 10000, false)], ['ignore', 'run']);
+  eq('読み上げ中の再生の指示は聞かない（読み直さない）・止まっていれば再生する', [cmd('play', 10000, 0, true), cmd('play', 10000, 0, false)], ['ignore', 'run']);
+
+  sp(`
+    globalThis.__status = '';
+    renderSpeechStatus = (t) => { globalThis.__status = t; };
+    renderSpeechCurrentCard = () => {};
+    globalThis.__timers = [];
+    setTimeout = (fn) => { __timers.push(fn); return __timers.length; };
+    clearTimeout = () => {};
+    SpeechSynthesisUtterance = function (t) { this.text = t; };
+    speechTextFor = (t) => t;
+    applySpeechVoice = () => {};
+    startSpeechKeepAlive = () => {};
+    acquireSpeechWakeLock = () => Promise.resolve(false);
+    globalThis.__synth = { speaking: false, pending: false, paused: false, canceled: 0, paused_calls: 0, spoken: [],
+      speak(u) { this.spoken.push(u); }, cancel() { this.canceled++; }, resume() {}, pause() { this.paused_calls++; this.paused = true; } };
+    speechSynthesis = __synth;
+    globalThis.__handlers = {};
+    MediaMetadata = function (m) { Object.assign(this, m); };
+    navigator.mediaSession = { playbackState: '', metadata: null, setActionHandler(a, f) { __handlers[a] = f; } };
+    navigator.audioSession = { type: 'auto' };
+    speechBackgroundEnabled = () => false; // 無音の音声を待たずにすぐ話す（ここでは一時停止の扱いだけを見る）
+    speechQueue = [{ title: 'T', body: '一文目。二文目です。三文目' }, { title: 'T2', body: 'B2' }];
+    speechIndex = 0;
+  `);
+  sp('startSpeech()');
+  eq('▶でタイトルを話す', sp('__synth.spoken.map(u => u.text)'), ['T']);
+  check('ロック画面・イヤホンの操作を受ける', typeof sp('__handlers.pause') === 'function' && typeof sp('__handlers.play') === 'function');
+  // 記録と同じ：話し始めた直後にシステムから一時停止が届く
+  sp('__synth.spoken[0].onstart(); __handlers.pause();');
+  eq('話し始めた直後にシステムから一時停止が届いても、読み上げを続ける', [sp('speechIsPlaying'), sp('__synth.paused_calls'), sp('__synth.canceled')], [true, 0, 1]);
+  check('聞かなかったことを記録に残す', sp('speechLog').some(r => /一時停止の指示が来たが/.test(r.msg)), JSON.stringify(sp('speechLog').map(r => r.msg)));
+  sp('__handlers.play();');
+  eq('読み上げ中に再生の指示が来ても読み直さない', [sp('__synth.spoken.length'), sp('__synth.canceled')], [1, 1]);
+  // タイトル→本文。本文の2文目を読んでいるところで一時停止
+  sp('__synth.spoken[0].onend(); __timers.shift()();');
+  eq('本文を話す', sp('__synth.spoken.map(u => u.text)'), ['T', '一文目。二文目です。三文目']);
+  sp('__synth.spoken[1].onboundary({ charIndex: 6 }); pauseSpeech();');
+  eq('一時停止は pause() を使わず声を止める（iPadで再開できず固まるため）', [sp('__synth.paused_calls'), sp('__synth.canceled'), sp('speechIsPlaying')], [0, 2, false]);
+  eq('読んでいた文の頭を覚える', [sp('speechResumePart'), sp('speechResumeOffset')], ['body', 4]);
+  check('どこから読むかを出す', /本文の続き/.test(sp('__status')), sp('__status'));
+  sp('__synth.spoken.length = 0; startSpeech();');
+  eq('▶で、読んでいた文の頭から読む', sp('__synth.spoken.map(u => u.text)'), ['二文目です。三文目']);
+  eq('続きの印は使ったら消す', [sp('speechResumePart'), sp('speechResumeOffset')], [null, 0]);
+  sp('__synth.spoken[0].onboundary({ charIndex: 6 });');
+  eq('続きから読んだ本文の区切りの位置も、本文全体の位置で数える', sp('speechBodyCharIndex'), 10);
+  // しばらく読んだ後（ロック画面・イヤホンで押した）の一時停止には従う
+  sp('speechOwnSoundStartAt = Date.now() - 10000; __handlers.pause();');
+  eq('しばらく読んだ後のシステムからの一時停止には従う', [sp('speechIsPlaying'), sp('speechResumePart'), sp('speechResumeOffset')], [false, 'body', 10]);
+  check('システムからの一時停止だと記録する', sp('speechLog').some(r => /システムからの一時停止で止めた/.test(r.msg)));
+  sp('__synth.spoken.length = 0; __handlers.play();');
+  eq('止まっているときのシステムからの再生では続きから読む', [sp('speechIsPlaying'), sp('__synth.spoken.map(u => u.text)')], [true, ['三文目']]);
+  // 本文を読み終えて次の論証へ移る間に一時停止したら、次の論証のタイトルから
+  sp('__synth.spoken[0].onend(); pauseSpeech(); __synth.spoken.length = 0; __timers.length = 0; startSpeech();');
+  eq('論証の切れ目で一時停止したら、次の論証のタイトルから', [sp('speechIndex'), sp('__synth.spoken.map(u => u.text)')], [1, ['T2']]);
+  // 準備中（まだ話していない）に一時停止したら、読む予定の部分はそのまま
+  sp('pauseSpeech(); speechResumePart = "body"; speechResumeOffset = 3; speechIsPlaying = true; speechPreparing = true; pauseSpeech();');
+  eq('準備中の一時停止では、読む予定の部分を変えない', [sp('speechResumePart'), sp('speechResumeOffset')], ['body', 3]);
+  // 停止・次へでは続きの印を消す
+  sp('stopSpeech();');
+  eq('停止したら続きの印を消す', [sp('speechResumePart'), sp('speechResumeOffset')], [null, 0]);
+  sp('speechResumePart = "body"; speechResumeOffset = 3; speechStep(-1);');
+  eq('前へ・次へでも続きの印を消す', [sp('speechResumePart'), sp('speechResumeOffset'), sp('speechIndex')], [null, 0, 0]);
+  // 読み方辞書を直して本文が短くなっても、壊れずに頭から読む
+  sp('speechResumePart = "body"; speechResumeOffset = 999; __synth.spoken.length = 0; startSpeech();');
+  eq('覚えた位置が本文より先なら本文の頭から', sp('__synth.spoken.map(u => u.text)'), ['一文目。二文目です。三文目']);
+  // 声が出ずに固まっているときに▶を押したら、今の文の頭から読み直す
+  sp('__synth.spoken[0].onboundary({ charIndex: 5 }); __synth.spoken.length = 0; startSpeech();');
+  eq('読み上げ中に▶を押したら、今の文の頭から読み直す', sp('__synth.spoken.map(u => u.text)'), ['二文目です。三文目']);
+  sp('stopSpeech();');
+}
+
 console.log('\n■ 読み上げ：画面を真っ黒にするモード');
 {
   const sp = loadApp(['js/core.js', 'js/speech.js']);

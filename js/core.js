@@ -601,6 +601,11 @@ document.querySelectorAll('.tabBtn').forEach(btn => {
       if (typeof renderSpeechVoiceSelect === 'function') renderSpeechVoiceSelect();
       speechQueue = buildSpeechQueue();
       speechIndex = 0;
+      // 一覧を作り直して最初の論証に戻るので、一時停止の続きの印（別の論証のもの）は消す
+      if (!speechIsPlaying) {
+        speechResumePart = null;
+        speechResumeOffset = 0;
+      }
       renderSpeechCurrentCard();
     } else if (speechIsPlaying) {
       stopSpeech();

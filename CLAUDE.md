@@ -50,6 +50,8 @@
 - 発話の「終わった・切られた」の知らせは、発話の組の番号（`speechRunId`）が今のものか確かめてから扱う（取り消した古い発話の知らせが遅れて届くため）。
 - iPadでは、読み上げの声と無音の音声（どちらもこの画面の音）が音を取り合い、片方がもう片方を止めることがある。v34.3はこれを「BGMに切り替わった」と見なして読み上げをすぐ止めていた（v34.4で修正）。**無音の音声が止められた・声が切られただけで止めず、少し待ってから、声も無音の音声も止まっているかで見分ける**（`speechSilentPauseVerdict`・`speechLateInterruptVerdict`）。
 - 読み上げタブの「🔧 読み上げの記録」（`speechLogAdd`、メモリだけで保存しない）に、止まったわけが残る。実機で読み上げが止まる報告があれば、まずこの記録の写真・コピーをもらう。
+- **iPadは、声・無音の音声が鳴り始めた直後に、システム（Media Session）から「一時停止」の指示を自分で送ってくる**（v34.4の記録で確認：▶の0.1〜1.2秒後）。ロック画面・イヤホンの操作は `onSpeechSystemCommand` を通し、音を鳴らし始めてから3秒以内（`SPEECH_SYSTEM_PAUSE_IGNORE_MS`。`markSpeechOwnSoundStart` で印を付ける）の一時停止・停止は聞かない。Media Session の操作を `pauseSpeech` などに直接つながないこと（v34.4までは直接つないでいて、▶のたびに止まり「再生→一時停止」を繰り返していた）。
+- **`speechSynthesis.pause()/resume()` は使わない**（iPadでは再開しても黙ったまま・一時停止のまま固まる）。一時停止は声を止めて（cancel）、読んでいた文の頭（`onboundary` の位置から `speechSentenceStart`）を `speechResumePart`・`speechResumeOffset` に覚え、▶でそこから新しく話しかける（v34.5〜）。
 
 ## 過去問の資料（js/exam-docs.js、v32.0〜）
 
