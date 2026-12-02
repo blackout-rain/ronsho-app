@@ -1453,6 +1453,20 @@ console.log('\n■ 過去問ログ：消した印・付けた時刻（v34.2）')
   check('メモを変えたら時刻を新しくする', /logs\[idx\]\.memo = memo;\s*logs\[idx\]\.at = Date\.now\(\);/.test(pastJs));
 }
 
+// 新しいセッションが最初に読む文書を、軽いままに保つ（2026-12-02 ユーザーの指示。Hub と同じ決まり）
+// 引き継ぎメモは「今」だけ（済んだことは docs/history/ へ）・設計は CLAUDE.md の目次から要る節だけ読む
+console.log('\n■ 最初に読む文書の字数（CLAUDE.md・引き継ぎメモ）');
+{
+  const chars = rel => Array.from(read(rel)).length;
+  const claudeMd = read('CLAUDE.md'), design = read('docs/DESIGN.md');
+  check('CLAUDE.md は 3,000字まで（今 ' + chars('CLAUDE.md') + '字）', chars('CLAUDE.md') <= 3000);
+  check('引き継ぎメモは 8,000字まで（今 ' + chars('docs/HANDOFF.md') + '字。済んだことは docs/history/ へ）', chars('docs/HANDOFF.md') <= 8000);
+  check('CLAUDE.md は、設計を @ で取り込まない', !/^@/m.test(claudeMd));
+  const nums = (design.match(/^## (\d+)\. /gm) || []).map(h => h.match(/\d+/)[0]);
+  check('設計に節の番号がある', nums.length > 0);
+  for (const n of nums) check('CLAUDE.md の設計の目次に ' + n + ' 節がある', new RegExp('^- ' + n + '\\. ', 'm').test(claudeMd));
+}
+
 runAsyncChecks().catch(e => check('非同期のチェックを実行できる', false, e && e.stack)).then(() => {
   console.log('');
   if (failures > 0) {

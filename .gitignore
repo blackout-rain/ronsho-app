@@ -1,3 +1,6 @@
 # Python が自動で作るキャッシュ（テストを流すたびに書き変わるため、リポジトリに入れない）
 __pycache__/
 *.pyc
+
+# 実機に近い環境での画面テスト（tools/device-test/run.js）の画面写真
+tools/device-test/out/

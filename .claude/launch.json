@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ronsho-app",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/dev-server/serve.js"],
+      "port": 8080
+    }
+  ]
+}
