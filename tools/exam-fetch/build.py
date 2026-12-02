@@ -11,6 +11,10 @@
 - PDFが手元に無ければ取得する（2秒ずつ間を空け、正直に名乗る。取得済みは再取得しない）。
 - 文の抜き出しには poppler の pdftotext（-layout）を使う。日本語のPDFの一部は
   poppler-data（Adobe-Japan1 の対応表）が無いと文が取れない（apt-get install poppler-data）。
+- 罫線で囲んだ表（v34.6〜）は pdfplumber で罫線からマスを読み、マスごとに分けて保存する
+  （pip install pdfplumber）。表の文は段落（paras）にマスごとに入れ（左上から行ごと）、
+  どの段落からどの段落までが表のマスかを tables に持つ。表ではない図（土地の位置関係など）が
+  表として拾われるときは、TABLE_SKIP に書いて外す。
 - 出典：法務省ウェブサイト。公共データ利用規約（PDL1.0）に従い、各資料に元のページのURLを
   持たせ、アプリ側で「法務省ウェブサイト（URL）を加工して作成」と表示する。
 """
@@ -77,20 +81,132 @@ def median(xs):
     return xs[len(xs) // 2]
 
 
-def pdf_lines(path):
+# 罫線の表として読まない（図として描かれている）もの：PDFのファイル名 → ページ番号（1から）
+TABLE_SKIP = {
+    '001326057.pdf': {5},   # 司法試験 令和2年 民事系：甲土地・丙土地・丁土地の位置関係の図
+    '001358663.pdf': {26},  # 予備試験 令和3年 出題趣旨：部屋の見取り図
+}
+# 表のマスの段落の印（to_paragraphs で1つの段落として通し、main で表に戻す）
+TABLE_MARK = '\x00TABLE'
+
+
+def cluster(vals, tol=1.5):
+    """近い座標（罫線の太さのぶれ）を1つにまとめて、並べた代表値を返す"""
+    out = []
+    for v in sorted(vals):
+        if out and v - out[-1] <= tol:
+            continue
+        out.append(v)
+    return out
+
+
+def nearest(grid, v):
+    return min(range(len(grid)), key=lambda i: abs(grid[i] - v))
+
+
+def join_cell_lines(lines, right, em):
+    """マスの中の行（(文, 行の右端のx)）を、マスの文にする。
+    右端（マスの右の罫線）近くまで来ている行は、折り返しなので次の行とそのままつなぐ。
+    途中で終わっている行は、文の改行（「Ｗ「…」」「乙「…」」の話し手の変わり目・項目の区切り）なので \n を入れる。"""
+    out = ''
+    for i, (text, x1) in enumerate(lines):
+        out += text
+        if i < len(lines) - 1:
+            out += '' if x1 >= right - em * 1.6 else '\n'
+    return out
+
+
+def page_tables(plumber_page, skip):
+    """ページの罫線の表を読む。[{'bbox', 'nrows', 'ncols', 'cells': [(r, c, rs, cs, 文)]}]"""
+    if skip:
+        return []
+    out = []
+    chars = [ch for ch in plumber_page.chars if ch.get('text', '').strip()]
+    for t in plumber_page.find_tables():
+        cells = [c for c in t.cells if c]
+        xs = cluster([c[0] for c in cells] + [c[2] for c in cells])
+        ys = cluster([c[1] for c in cells] + [c[3] for c in cells])
+        if len(xs) < 3 or len(ys) < 3:
+            continue  # 1行・1列だけの枠（囲み）は表にしない
+        grid = []
+        for (x0, top, x1, bottom) in cells:
+            r0, r1 = nearest(ys, top), nearest(ys, bottom)
+            c0, c1 = nearest(xs, x0), nearest(xs, x1)
+            if r1 <= r0 or c1 <= c0:
+                continue
+            inside = [ch for ch in chars
+                      if x0 <= (ch['x0'] + ch['x1']) / 2 <= x1 and top <= (ch['top'] + ch['bottom']) / 2 <= bottom]
+            em = median([ch['bottom'] - ch['top'] for ch in inside]) if inside else 10.0
+            inside.sort(key=lambda ch: (ch['top'], ch['x0']))
+            rows = []
+            for ch in inside:
+                if rows and abs(ch['top'] - rows[-1][0]) < em * 0.4:
+                    rows[-1][1].append(ch)
+                else:
+                    rows.append([ch['top'], [ch]])
+            lines = []
+            for _, cs in rows:
+                cs.sort(key=lambda ch: ch['x0'])
+                text, last = '', None
+                for ch in cs:
+                    gap = ch['x0'] - last if last is not None else 0
+                    if gap > em * 0.3:
+                        # ふつうの行と同じ：文字1つぶん空いていれば全角の空白、それより狭い・半角の英数字の後なら半角
+                        text += '　' if gap > em * 0.7 and ord(text[-1]) > 0x7F else ' '
+                    text += ch['text']
+                    last = ch['x1']
+                lines.append((text, cs[-1]['x1']))
+            grid.append((r0, c0, r1 - r0, c1 - c0, join_cell_lines(lines, x1, em)))
+        if not grid:
+            continue
+        # 1つのマスが表の全体を囲む（契約書の枠の中に押印の欄がある、など）なら、表ではなく囲みの書面
+        if any(g[2] == len(ys) - 1 and g[3] == len(xs) - 1 for g in grid):
+            continue
+        grid.sort(key=lambda g: (g[0], g[1]))
+        out.append({'bbox': t.bbox, 'nrows': len(ys) - 1, 'ncols': len(xs) - 1, 'cells': grid})
+    return out
+
+
+def open_plumber(path):
+    try:
+        import pdfplumber
+    except ImportError:
+        sys.exit('pdfplumber が必要です（表をマスごとに読むため）：pip install pdfplumber')
+    return pdfplumber.open(path)
+
+
+def pdf_lines(path, tables=None):
     """PDFの文を、見た目の1行ずつの文字列にして返す。
     pdftotext -layout は、行の途中の「 」【 などの前後を別々の行として抜き出すことがあり
     （例：「…見せながら、」「あ」／「んた、これ好きでしょ。」「」などと…」）、そこで段落が切れていた。
     そこで座標つき（-bbox-layout）で語を取り、同じ高さ（y）の語を左から順につないで1行にする。
     行頭の字下げは、半角1字ぶん（文字の高さの半分）を単位にした空白の数で表す。
-    ページの変わり目と、行の間隔が広く空いたところ（段落の間）には空行を入れる。"""
+    ページの変わり目と、行の間隔が広く空いたところ（段落の間）には空行を入れる。
+    tables（リスト）を渡すと、罫線の表を読んで tables に足し、表の文の代わりに
+    「TABLE_MARK + 番号」の1行を、表のあった位置に置く。"""
     out = subprocess.run(['pdftotext', '-bbox-layout', path, '-'], capture_output=True)
     xml = out.stdout.decode('utf-8', 'replace')
     lines = []
-    for page in xml.split('<page ')[1:]:
+    plumber = open_plumber(path) if tables is not None else None
+    skip = TABLE_SKIP.get(os.path.basename(path), set())
+    for pno, page in enumerate(xml.split('<page ')[1:]):
         words = [(float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), unescape(m.group(5)))
                  for m in WORD_RE.finditer(page)]
+        ptables = []
+        if plumber is not None and pno < len(plumber.pages):
+            ptables = page_tables(plumber.pages[pno], (pno + 1) in skip)
+        marks = []
+        for t in ptables:
+            x0, top, x1, bottom = t['bbox']
+            # 表の中の語は、ふつうの行に入れない（マスごとに読んだ文を使う）
+            words = [w for w in words
+                     if not (x0 - 1 <= (w[0] + w[2]) / 2 <= x1 + 1 and top - 1 <= (w[1] + w[3]) / 2 <= bottom + 1)]
+            t['page'] = pno
+            marks.append((top, TABLE_MARK + str(len(tables))))
+            tables.append(t)
         if not words:
+            for _, m in marks:
+                lines += ['', m, '']
             lines.append('')
             continue
         em = median([w[3] - w[1] for w in words]) or 10.0
@@ -106,7 +222,12 @@ def pdf_lines(path):
         pitches = [rows[i + 1][0] - rows[i][0] for i in range(len(rows) - 1)]
         pitch = median(pitches) if pitches else em * 1.5
         prev_y = None
+        marks.sort()
         for y, ws in rows:
+            while marks and marks[0][0] <= y:
+                # 表のあった位置（表の上の端より下にある最初の行の前）
+                lines += ['', marks.pop(0)[1], '']
+                prev_y = None
             ws.sort(key=lambda w: w[0])
             text = ''
             last_x = None
@@ -128,7 +249,11 @@ def pdf_lines(path):
             if re.fullmatch(r'論文式試験問題集［[^］]*］', s):
                 continue
             lines.append(' ' * int(round(ws[0][0] / cell)) + s)
+        for _, m in marks:
+            lines += ['', m, '']
         lines.append('')
+    if plumber is not None:
+        plumber.close()
     return lines
 
 
@@ -202,6 +327,18 @@ def to_paragraphs(lines):
         if not s:
             # 空行（ページの変わり目・行の間隔が広いところ）。すぐには段落を閉じず、次の行を見て決める
             gap = True
+            continue
+        if s.startswith(TABLE_MARK):
+            # 表の印は、前の段落を閉じて1つの段落として置く（表の前後で文はつながない）
+            if cur is not None:
+                paras.append(cur)
+            paras.append(s)
+            cur = None
+            prev_full = False
+            prev_end = True
+            prev_comma = False
+            gap = False
+            cont_indent = None
             continue
         if gap:
             gap = False
@@ -371,6 +508,35 @@ def sections_yobi_shushi(lines):
     return res
 
 
+def expand_tables(paras, tables):
+    """段落の中の表の印を、マスの段落に戻す。返り値：(段落, 表の一覧)。
+    表の一覧は {'at': 最初のマスの段落の番号, 'rows': 行数, 'cols': 列数, 'cells': [[行, 列, 行の数, 列の数], ...]}
+    （cells の k 番目が paras[at + k]）。ページをまたいで続く表（間に文が無く、列の数が同じで次のページ）は1つにつなぐ。"""
+    out, res = [], []
+    last = None  # 直前に置いた表（間に文が入ったら None）
+    for p in paras:
+        m = re.fullmatch(re.escape(TABLE_MARK) + r'(\d+)', p)
+        if not m:
+            out.append(p)
+            last = None
+            continue
+        t = tables[int(m.group(1))]
+        if last is not None and last['cols'] == t['ncols'] and t['page'] == last['page'] + 1:
+            base = last['rows']
+            last['rows'] += t['nrows']
+            last['page'] = t['page']
+        else:
+            last = {'at': len(out), 'rows': t['nrows'], 'cols': t['ncols'], 'cells': [], 'page': t['page']}
+            res.append(last)
+            base = 0
+        for (r, c, rs, cs, text) in t['cells']:
+            last['cells'].append([base + r, c, rs, cs])
+            out.append(text)
+    for t in res:
+        del t['page']
+    return out, res
+
+
 def page_title(d):
     return '%s 令和%s年 %s（%s）' % (
         EXAM_LABEL[d['exam']], '元' if d['year'] == 1 else d['year'], KIND_LABEL[d['kind']],
@@ -390,7 +556,8 @@ def main():
     for d in sources:
         pdf = os.path.join(cache, d['pdf'].split('/')[-1])
         fetch(d['pdf'], pdf)
-        lines = pdf_lines(pdf)
+        tables = []
+        lines = pdf_lines(pdf, tables)
         if d['exam'] == 'shiho' and d['kind'] == 'mondai':
             secs = sections_shiho_mondai(d['group'], lines)
         elif d['exam'] == 'shiho' and d['kind'] == 'shushi':
@@ -405,16 +572,17 @@ def main():
             continue
         y = years.setdefault((d['exam'], d['year']), {})
         for subj, ls in secs.items():
-            paras = to_paragraphs(ls)
+            paras, ts = expand_tables(to_paragraphs(ls), tables)
             if not paras:
                 problems.append('空: %s %s %s %s' % (d['exam'], d['year'], d['kind'], subj))
                 continue
-            y.setdefault(subj, {})[d['kind']] = {
-                'paras': paras,
-                'pdf': d['pdf'],
-                'page': d['page'],
-                'title': page_title(d),
-            }
+            doc = {'paras': paras}
+            if ts:
+                doc['tables'] = ts
+                for t in ts:
+                    print('表: %s R%d %s %s 段落%d〜 %d行×%d列' % (d['exam'], d['year'], d['kind'], subj, t['at'], t['rows'], t['cols']))
+            doc.update({'pdf': d['pdf'], 'page': d['page'], 'title': page_title(d)})
+            y.setdefault(subj, {})[d['kind']] = doc
     index = []
     for (exam, year), subjects in sorted(years.items(), key=lambda kv: (kv[0][0], -kv[0][1])):
         name = '%s-R%d.json' % (exam, year)
