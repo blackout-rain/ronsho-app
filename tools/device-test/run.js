@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// 実機に近い環境での画面テスト（Playwright）
+//
+//   node tools/device-test/run.js              → iPad・iPhone・パソコンの全部
+//   node tools/device-test/run.js ipad         → 名前に「ipad」を含む端末だけ
+//   HEADED=1 node tools/device-test/run.js     → 画面を出して動きを見る
+//
+// - iPad・iPhone は WebKit（Safari と同じエンジン）で、画面サイズ・画素密度・タッチ・Safari の名乗りをまねる。
+//   パソコンは Chromium（Chrome と同じエンジン）。
+// - tools/dev-server/serve.js を中で立ち上げ、本番と同じ /ronsho-app/ の下で開く（Service Worker も動く）。
+// - 本物のクラウド同期（Google Apps Script）・Googleログインには一切つながない（通信を止める）。実データを触らないため。
+// - 確かめること：読み込みでエラーが出ない／バージョン表示／全タブが切り替わる／Service Worker が入る／
+//   オフライン（サーバーを止めた状態）で開き直しても表示される／開き直しても端末の保存（localStorage）が残る。
+//   ※ Playwright の setOffline() は WebKit では Service Worker の応答まで止めてしまい実機と違うため使わず、
+//     端末ごとにサーバーを立て、実際に止めて「つながらない」状態を作る。
+// - 画面写真は tools/device-test/out/ に保存する（リポジトリには入れない）。
+//
+// 必要なもの：Playwright と、その WebKit・Chromium。
+//   npm i -g playwright && npx playwright install webkit chromium
+'use strict';
+
+const path = require('path');
+const fs = require('fs');
+const { execSync } = require('child_process');
+const { createServer, BASE } = require('../dev-server/serve.js');
+
+function loadPlaywright() {
+  try { return require('playwright'); } catch (e) { /* 下で全体インストール先を探す */ }
+  try {
+    const globalRoot = execSync('npm root -g', { encoding: 'utf8' }).trim();
+    return require(path.join(globalRoot, 'playwright'));
+  } catch (e) {
+    console.error('Playwright が見つかりません。次を実行してください：\n  npm i -g playwright && npx playwright install webkit chromium');
+    process.exit(2);
+  }
+}
+
+const pw = loadPlaywright();
+const OUT = path.join(__dirname, 'out');
+const HEADED = !!process.env.HEADED;
+
+const DEVICES = [
+  { name: 'iPad（縦）', engine: 'webkit', desc: 'iPad (gen 7)' },
+  { name: 'iPad（横）', engine: 'webkit', desc: 'iPad (gen 7) landscape' },
+  { name: 'iPad Pro 11（縦）', engine: 'webkit', desc: 'iPad Pro 11' },
+  { name: 'iPhone 15', engine: 'webkit', desc: 'iPhone 15' },
+  { name: 'パソコン（Chrome）', engine: 'chromium', desc: 'Desktop Chrome' },
+];
+
+// 本物のクラウド・ログインにはつながない
+const BLOCKED_HOSTS = ['script.google.com', 'script.googleusercontent.com', 'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com'];
+
+let failures = 0;
+function check(ok, label, detail) {
+  console.log(`  ${ok ? '✅' : '❌'} ${label}${!ok && detail ? ` — ${detail}` : ''}`);
+  if (!ok) failures++;
+}
+
+function slug(s) { return s.replace(/[^\w一-龠ぁ-んァ-ヶー]+/g, '_'); }
+
+async function testDevice(dev) {
+  console.log(`\n📱 ${dev.name}（${dev.engine}）`);
+  const server = createServer();
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://localhost:${server.address().port}${BASE}`;
+  const stopServer = () => new Promise((r) => { if (server.closeAllConnections) server.closeAllConnections(); server.close(() => r()); });
+  let serverStopped = false;
+  const browser = await pw[dev.engine].launch({ headless: !HEADED });
+  const context = await browser.newContext({ ...pw.devices[dev.desc], locale: 'ja-JP', timezoneId: 'Asia/Tokyo', serviceWorkers: 'allow' });
+  await context.route('**/*', (route) => {
+    const host = new URL(route.request().url()).hostname;
+    if (BLOCKED_HOSTS.includes(host)) return route.abort('blockedbyclient');
+    return route.continue();
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const t = m.text();
+    // 止めた通信（クラウド同期・ログイン）の失敗は想定内
+    if (/blocked|Failed to load resource|Load failed|NetworkError|Failed to fetch|access control|CORS/i.test(t)) return;
+    errors.push(`console: ${t}`);
+  });
+  const dir = path.join(OUT, slug(dev.name));
+  fs.mkdirSync(dir, { recursive: true });
+
+  try {
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForTimeout(800);
+
+    const h1 = (await page.textContent('#appHomeLink .appTitleText').catch(() => '')) || '';
+    const html = fs.readFileSync(path.resolve(__dirname, '..', '..', 'index.html'), 'utf8');
+    const expected = (html.match(/appTitleText">([^<]+)</) || [])[1] || '';
+    check(h1.trim() === expected.trim() && !!expected, `バージョン表示「${h1.trim()}」`, `期待：${expected}`);
+    await page.screenshot({ path: path.join(dir, '00_起動.png') });
+
+    // 全タブを順に押す（タッチ端末はタップで）
+    const tabs = await page.$$eval('.tabBtn', (bs) => bs.map((b) => ({ page: b.dataset.page, label: b.textContent.trim() })));
+    let tabOk = 0;
+    for (let i = 0; i < tabs.length; i++) {
+      const t = tabs[i];
+      const btn = page.locator(`.tabBtn[data-page="${t.page}"]`);
+      await btn.scrollIntoViewIfNeeded();
+      if (pw.devices[dev.desc].hasTouch) await btn.tap(); else await btn.click();
+      await page.waitForTimeout(250);
+      const shown = await page.evaluate((id) => {
+        const el = document.getElementById(id);
+        return !!el && el.classList.contains('active') && el.getBoundingClientRect().height > 0;
+      }, t.page);
+      if (shown) tabOk++; else check(false, `タブ「${t.label}」が表示される`);
+      await page.screenshot({ path: path.join(dir, `${String(i + 1).padStart(2, '0')}_${slug(t.label)}.png`) });
+    }
+    check(tabOk === tabs.length, `全${tabs.length}タブが切り替わる（${tabOk}/${tabs.length}）`);
+
+    // 横にはみ出していないか（スマホ・iPadで横スクロールが出ると操作しにくい）
+    await page.locator('.tabBtn[data-page="studyPage"]').click();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(overflow <= 1, '画面が横にはみ出さない', `${overflow}px はみ出し`);
+
+    // Service Worker（オフライン用）
+    const swOk = await page.evaluate(async () => {
+      if (!('serviceWorker' in navigator)) return 'unsupported';
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 10000))]);
+      return reg && reg.active ? 'ok' : 'timeout';
+    });
+    check(swOk === 'ok', 'Service Worker が入る', swOk);
+
+    // localStorage への保存が開き直しても残るか（ローカルが正）
+    await page.evaluate(() => localStorage.setItem('__deviceTestProbe', 'ok'));
+    await page.reload({ waitUntil: 'load' });
+    const probe = await page.evaluate(() => localStorage.getItem('__deviceTestProbe'));
+    check(probe === 'ok', '開き直しても端末の保存が残る');
+    await page.evaluate(() => localStorage.removeItem('__deviceTestProbe'));
+
+    // オフライン（サーバーを止めた状態）で開き直す
+    if (swOk === 'ok') {
+      await page.waitForTimeout(500);
+      await stopServer();
+      serverStopped = true;
+      let offlineOk = false;
+      try {
+        await page.reload({ waitUntil: 'load', timeout: 15000 });
+        offlineOk = await page.evaluate(() => document.querySelectorAll('.tabBtn').length > 0);
+      } catch (e) { /* 失敗として扱う */ }
+      check(offlineOk, 'オフラインでも開ける');
+      await page.screenshot({ path: path.join(dir, '99_オフライン.png') });
+    }
+
+    check(errors.length === 0, '画面のエラーが出ない', `\n      ${errors.slice(0, 5).join('\n      ')}`);
+  } catch (e) {
+    check(false, 'テストが最後まで動く', e.message);
+  } finally {
+    await browser.close();
+    if (!serverStopped) await stopServer();
+  }
+}
+
+(async () => {
+  const filter = (process.argv[2] || '').toLowerCase();
+  const targets = DEVICES.filter((d) => !filter || d.name.toLowerCase().includes(filter) || d.desc.toLowerCase().includes(filter));
+  if (!targets.length) { console.error(`「${filter}」に当たる端末がありません：${DEVICES.map((d) => d.name).join('・')}`); process.exit(2); }
+  fs.mkdirSync(OUT, { recursive: true });
+  for (const d of targets) await testDevice(d);
+  console.log(`\n画面写真：${OUT}`);
+  console.log(failures ? `\n❌ ${failures}件の不合格` : '\n🎉 全チェック合格');
+  process.exit(failures ? 1 : 0);
+})();
