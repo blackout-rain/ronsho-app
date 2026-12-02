@@ -115,17 +115,67 @@ function examDocsParaHtml(p, hl, pi, marks) {
   }).join('');
   return '<p' + cls + at + '>' + html + '</p>';
 }
+// 表のマス1つ分の段落（見出し・字下げの見た目は付けない。マスの中の改行 \n は CSS の pre-wrap でそのまま改行）
+function examDocsCellHtml(p, hl, pi, marks) {
+  const text = String(p == null ? '' : p);
+  const mk = Array.isArray(marks) && marks.length > 0 && typeof examMarksSliceHtml === 'function' ? marks : null;
+  const slice = (a, b) => mk ? examMarksSliceHtml(text, a, b, mk) : escapeHtml(text.slice(a, b));
+  if (!hl) return '<p data-pi="' + pi + '">' + slice(0, text.length) + '</p>';
+  let pos = 0;
+  return '<p data-pi="' + pi + '">' + examDocsSplitSentences(text).map(s => {
+    const a = pos;
+    pos += s.length;
+    const c = examDocsClassifySentence(s);
+    if (c === 'bad') return '<span class="examHlBad">' + slice(a, pos) + '</span>';
+    if (c === 'good') return '<span class="examHlGood">' + slice(a, pos) + '</span>';
+    return slice(a, pos);
+  }).join('') + '</p>';
+}
+// 資料の表（v34.6〜、tools/exam-fetch/build.py）。t = { at, rows, cols, cells: [[行, 列, 行の数, 列の数], ...] }。
+// cells の k 番目のマスの文は paras[t.at + k]。正しくない形なら null（ふつうの段落として並べる）
+function examDocsTableValid(t, n) {
+  if (!t || !Number.isInteger(t.at) || t.at < 0 || !Number.isInteger(t.rows) || t.rows < 1 || !Number.isInteger(t.cols) || t.cols < 1) return false;
+  if (!Array.isArray(t.cells) || t.cells.length === 0 || t.at + t.cells.length > n) return false;
+  return t.cells.every(c => Array.isArray(c) && c.length === 4 && c.every(v => Number.isInteger(v))
+    && c[0] >= 0 && c[1] >= 0 && c[2] >= 1 && c[3] >= 1 && c[0] + c[2] <= t.rows && c[1] + c[3] <= t.cols);
+}
+function examDocsTableHtml(paras, t, hl, marks) {
+  const byRow = [];
+  t.cells.forEach((c, k) => { (byRow[c[0]] = byRow[c[0]] || []).push({ c: c, pi: t.at + k }); });
+  let html = '<div class="examDocTableWrap"><table class="examDocTable"><tbody>';
+  for (let r = 0; r < t.rows; r++) {
+    html += '<tr>' + (byRow[r] || []).sort((a, b) => a.c[1] - b.c[1]).map(x =>
+      '<td' + (x.c[2] > 1 ? ' rowspan="' + x.c[2] + '"' : '') + (x.c[3] > 1 ? ' colspan="' + x.c[3] + '"' : '') + '>'
+      + examDocsCellHtml(paras[x.pi], hl, x.pi, marks ? marks[x.pi] : null) + '</td>').join('') + '</tr>';
+  }
+  return html + '</tbody></table></div>';
+}
 // filter: 'all' | 'bad' | 'good'。絞り込むときも見出しは残し、どの設問の話かが分かるようにする
+// opts.tables：資料の表（examDocsTableHtml）。表は、絞り込むときはどれかのマスが当てはまれば表ごと出す
 function examDocsBodyHtml(paras, opts) {
   const hl = !!(opts && opts.hl);
   const filter = (opts && opts.filter) || 'all';
-  let html = (paras || []).map((p, pi) => {
-    if (filter !== 'all' && !examDocsIsHeading(p)) {
-      const c = examDocsParagraphClass(p);
-      if (filter === 'bad' ? !c.bad : !c.good) return '';
+  const ps = paras || [];
+  const marks = opts && opts.marks ? opts.marks : null;
+  const tableAt = {};
+  ((opts && opts.tables) || []).forEach(t => { if (examDocsTableValid(t, ps.length) && !tableAt[t.at]) tableAt[t.at] = t; });
+  const keep = p => {
+    if (filter === 'all' || examDocsIsHeading(p)) return true;
+    const c = examDocsParagraphClass(p);
+    return filter === 'bad' ? c.bad : c.good;
+  };
+  let html = '';
+  for (let pi = 0; pi < ps.length; pi++) {
+    const t = tableAt[pi];
+    if (t) {
+      const cells = ps.slice(t.at, t.at + t.cells.length);
+      if (filter === 'all' || cells.some(p => p && keep(p))) html += examDocsTableHtml(ps, t, hl, marks);
+      pi += t.cells.length - 1;
+      continue;
     }
-    return examDocsParaHtml(p, hl, pi, opts && opts.marks ? opts.marks[pi] : null);
-  }).join('');
+    if (!keep(ps[pi])) continue;
+    html += examDocsParaHtml(ps[pi], hl, pi, marks ? marks[pi] : null);
+  }
   // 判例の引用に下線（押すと百選・判例タブ・ほかの年度の指摘。js/exam-refs.js、v33.0〜）
   if (opts && opts.cases && typeof examRefsLinkifyCasesHtml === 'function') html = examRefsLinkifyCasesHtml(html);
   // 条文リンク：試験の文は「本件条例第３２条」のような架空の法令が多いので、
@@ -521,6 +571,7 @@ function examDocsPanelHtml(st, data, kind, view, readMap, locked) {
   const opts = kind.id === 'jikkan' ? { hl: view.hl, filter: view.filter, cases: true } : { hl: false, filter: 'all', cases: kind.id === 'shushi' };
   // マーカー（v34.0、js/exam-marks.js）
   if (typeof examMarksForDoc === 'function') opts.marks = examMarksForDoc(st.examType, st.year, st.subject, kind.id, doc.paras);
+  if (Array.isArray(doc.tables)) opts.tables = doc.tables;
   html += '<div class="examDocBody">' + examDocsBodyHtml(doc.paras, opts) + '</div>';
   html += '<div class="examDocPanelFoot">'
     + '<button type="button" class="examReadBtn' + (read ? ' on' : '') + '" data-act="toggleRead" data-kind="' + kind.id + '">' + (read ? '✔ 読んだ' : '○ 読んだ印をつける') + '</button>'

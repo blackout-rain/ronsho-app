@@ -71,6 +71,22 @@ ps = build.to_paragraphs(pad() + lines)
 check('対話の話者（Ｌ１：・Ｐ：）で段落を分け、発言は途中で切れない',
       ps[-2:], ['Ｌ１：そうですね。それでは検討してみましょう。', 'Ｐ：判例によれば、固有必要的共同訴訟とされていますから、必要があります。'])
 
+# 表（v34.6〜）：表の印は前後の段落とつながず1つの段落になり、expand_tables でマスの段落と tables に戻る
+lines = [full('え' * 39 + '、'), build.TABLE_MARK + '0', ' ' * 16 + 'つづきの文。']
+ps = build.to_paragraphs(pad() + lines)
+check('表の印は前の段落（文の途中でも）とつながず、1つの段落になる',
+      (ps[-3].endswith('え、'), ps[-2:]), (True, [build.TABLE_MARK + '0', 'つづきの文。']))
+cells = lambda n, page: {'nrows': n, 'ncols': 2, 'page': page,
+                         'cells': [(r, c, 1, 1, '%d-%d' % (r, c)) for r in range(n) for c in range(2)]}
+tables = [cells(2, 0), cells(1, 1), cells(1, 3)]
+ps, ts = build.expand_tables(['前の文。', build.TABLE_MARK + '0', build.TABLE_MARK + '1', '間の文。', build.TABLE_MARK + '2'], tables)
+check('表のマスを段落に戻す（左上から行ごと）', ps, ['前の文。', '0-0', '0-1', '1-0', '1-1', '0-0', '0-1', '間の文。', '0-0', '0-1'])
+check('次のページに続く表は1つにつなぎ、間に文がある表は別にする',
+      [(t['at'], t['rows'], t['cols'], t['cells'][-1]) for t in ts], [(1, 3, 2, [2, 1, 1, 1]), (8, 1, 2, [0, 1, 1, 1])])
+check('マスの中で途中で終わる行は改行、右端まで来た行は折り返しとしてつなぐ',
+      build.join_cell_lines([('Ｗ「長い発言の', 100), ('続き。」', 60), ('乙「返事。」', 70)], 101, 10),
+      'Ｗ「長い発言の続き。」\n乙「返事。」')
+
 print('')
 if fails:
     print('❌ %d件のチェックが失敗しました' % fails)

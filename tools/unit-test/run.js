@@ -894,6 +894,29 @@ console.log('\n■ 過去問の資料：データ（data/exam/*.json）');
     });
   });
   eq('どの資料にも文と出典があり、ページ番号・別の科目の見出しが混ざっていない', problems.slice(0, 5), []);
+  // 表（v34.6〜）：形が正しく、マスが重ならない
+  const tableBad = [];
+  let tableCount = 0;
+  Object.keys(files).forEach(f => Object.keys(files[f].subjects).forEach(subj => Object.keys(files[f].subjects[subj]).forEach(kind => {
+    const doc = files[f].subjects[subj][kind];
+    (doc.tables || []).forEach(t => {
+      tableCount++;
+      const where = f + ' ' + subj + ' ' + kind + ' 段落' + t.at;
+      if (!Number.isInteger(t.at) || !Array.isArray(t.cells) || t.at + t.cells.length > doc.paras.length) { tableBad.push(where + '：マスの段落の範囲が正しくない'); return; }
+      const used = new Set();
+      t.cells.forEach(([r, c, rs, cs]) => {
+        if (r + rs > t.rows || c + cs > t.cols) tableBad.push(where + '：マスが表の外に出ている');
+        for (let i = r; i < r + rs; i++) for (let j = c; j < c + cs; j++) {
+          if (used.has(i + ',' + j)) tableBad.push(where + '：マスが重なっている');
+          used.add(i + ',' + j);
+        }
+      });
+    });
+  })));
+  eq('資料の表の形が正しい（マスが表の外に出ない・重ならない）', tableBad.slice(0, 5), []);
+  const r8Table = (files['shiho-R8.json'].subjects['刑事訴訟法'].mondai.tables || [])[0];
+  check('令和8年 刑事訴訟法【資料１】が3列の表になっている（日時・音声・映像）', !!r8Table && r8Table.cols === 3
+    && files['shiho-R8.json'].subjects['刑事訴訟法'].mondai.paras.slice(r8Table.at, r8Table.at + 3).join('|') === '日時\n（令和８年１月２２日）|音声|映像', tableCount + '件');
   // 司法試験の令和元〜7年は、8科目すべてに問題・出題趣旨・採点実感がそろう
   const missing = [];
   for (let y = 1; y <= 7; y++) {
@@ -950,6 +973,18 @@ console.log('\n■ 過去問の資料：表示・色分け・読んだ印・論�
   const badOnly = body(paras, { hl: true, filter: 'bad' });
   check('「注意点だけ」でも見出しは残し、良い例は隠す', /設問１/.test(badOnly) && /不十分/.test(badOnly) && !/よく書けて/.test(badOnly), badOnly);
   eq('色分けの数を数える', ex('examDocsCountMarks')(paras), { good: 1, bad: 1 });
+  // 資料の表（v34.6〜）：マスの段落を表にし、結合したマスは rowspan・colspan にする
+  const tParas = ['【資料】', '日時', '音声', '午後７時', 'Ｗ「よく書けていた。」\n乙「<b>」', '後の文。'];
+  const tbl = { at: 1, rows: 2, cols: 2, cells: [[0, 0, 1, 1], [0, 1, 1, 1], [1, 0, 1, 1], [1, 1, 1, 1]] };
+  const tHtml = body(tParas, { hl: false, filter: 'all', tables: [tbl] });
+  check('表のマスを1つの表にし、前後の段落はそのまま', (tHtml.match(/<table/g) || []).length === 1 && (tHtml.match(/<td/g) || []).length === 4
+    && /<p class="examDocH" data-pi="0">【資料】<\/p>/.test(tHtml) && /data-pi="5">後の文。/.test(tHtml), tHtml);
+  check('マスの段落にも段落の番号（マーカー用）が付き、文はエスケープする', /<td><p data-pi="4">Ｗ「よく書けていた。」\n乙「&lt;b&gt;」<\/p><\/td>/.test(tHtml), tHtml);
+  const spanHtml = body(['見出し', '左', '右上', '右下'], { tables: [{ at: 0, rows: 2, cols: 2, cells: [[0, 0, 1, 2], [1, 0, 1, 1], [1, 1, 1, 1]] }] });
+  check('結合したマスは colspan にする', /<td colspan="2"><p data-pi="0">見出し/.test(spanHtml) && /data-pi="3">右下/.test(spanHtml), spanHtml);
+  const brokenHtml = body(['あ', 'い'], { tables: [{ at: 0, rows: 1, cols: 2, cells: [[0, 0, 1, 1], [0, 1, 1, 1], [0, 2, 1, 1]] }] });
+  check('形の正しくない表は、ふつうの段落として並べる', !/<table/.test(brokenHtml) && /data-pi="1">い/.test(brokenHtml), brokenHtml);
+  check('絞り込むときは、当てはまるマスのある表を表ごと出す', /<table/.test(body(tParas, { hl: true, filter: 'good', tables: [tbl] })) && !/<table/.test(body(tParas, { hl: true, filter: 'bad', tables: [tbl] })));
   // 条文リンクは法律名つきだけ（科目を渡さない）。「本件条例第３２条」のような架空の法令に付けないため
   const refs = ex('lawrefFindRefs')('民法第４１５条の請求と、本件条例第３２条の勧告。行訴法第９条第１項', null);
   eq('法律名つきの参照だけをリンクにする', refs.map(r => r.label), ['民法415条', '行訴法9条第1項']);
