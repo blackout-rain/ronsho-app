@@ -40,6 +40,7 @@
   const HYAKUSEN_TOC_KEY = 'ronshoHyakusenTocV1';
   // 過去問の資料（問題・出題趣旨・採点実感）に引いたマーカー（js/exam-marks.js、v34.0〜）
   const EXAM_MARKS_KEY = 'ronshoExamMarksV1';
+  const EXAM_HL_FIX_KEY = 'ronshoExamHlFixV1';
   // 条文タブ「📜 開いた条文」の一覧（開いた回数・☆）（js/lawref.js、v34.1〜）。
   // 条文の文そのものは持たず、番号と回数だけ。条文を開くたびに変わるので、
   // 2台の端末で両方変わっても確認ポップアップは出さず、自動で合わせる（mergeLawHistory）
@@ -90,6 +91,7 @@
     examRead: '📄 過去問の資料の「読んだ」印',
     hyakusenToc: '📚 百選の目次',
     examMarks: '🖍 過去問の資料のマーカー',
+    examHlFix: '🎨 採点実感の色分けの手直し',
     lawHistory: '📜 開いた条文（回数・☆）',
     orphanEntryArchive: '🔗 引き継がれなかった学習記録の内容',
     theme: '🌓 表示テーマ',
@@ -185,6 +187,7 @@
     examRead: read(EXAM_READ_KEY, {}),
     hyakusenToc: read(HYAKUSEN_TOC_KEY, []),
     examMarks: read(EXAM_MARKS_KEY, {}),
+    examHlFix: read(EXAM_HL_FIX_KEY, {}),
     lawHistory: read(LAW_HISTORY_KEY, {}),
     theme: readRaw(THEME_KEY, ''),
     petEnabled: readRaw(PET_ENABLED_KEY, ''),
@@ -388,6 +391,7 @@
       write(EXAM_READ_KEY, data.examRead && typeof data.examRead === 'object' && !Array.isArray(data.examRead) ? data.examRead : {});
       write(HYAKUSEN_TOC_KEY, Array.isArray(data.hyakusenToc) ? data.hyakusenToc : []);
       write(EXAM_MARKS_KEY, data.examMarks && typeof data.examMarks === 'object' && !Array.isArray(data.examMarks) ? data.examMarks : {});
+      write(EXAM_HL_FIX_KEY, isPlainObject(data.examHlFix) ? data.examHlFix : {});
       write(LAW_HISTORY_KEY, isPlainObject(data.lawHistory) ? data.lawHistory : {});
       writeRaw(THEME_KEY, data.theme);
       writeRaw(PET_ENABLED_KEY, data.petEnabled);

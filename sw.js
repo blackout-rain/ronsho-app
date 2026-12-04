@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ronsho-app-cache-v246';
+const CACHE_NAME = 'ronsho-app-cache-v247';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -17,7 +17,9 @@ const PRECACHE_URLS = [
   './js/exam-docs.js',
   './js/exam-refs.js',
   './js/exam-marks.js',
+  './js/exam-hl.js',
   './data/exam/refs.json',
+  './data/exam/hl-stats.json',
   './js/gamification.js',
   './js/settings.js',
   './js/backup.js',

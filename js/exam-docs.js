@@ -77,9 +77,37 @@ function examDocsClassifySentence(s) {
   if (EXAM_DOCS_GOOD_SOFT_RE.test(t) && /答案/.test(t)) return 'good';
   return '';
 }
-function examDocsParagraphClass(p) {
-  const kinds = examDocsSplitSentences(p).map(examDocsClassifySentence);
+// 文の色を決める（v34.7〜）。ctx（js/exam-hl.js の examHlContext）があれば、
+// 手で直した文 ＞ 学んだ言い回し ＞ 自動 の順。返す形：{ c: 'good'|'bad'|'', src: 'fix'|'learn'|'auto', fix: 手で直した色 }
+function examDocsSentenceKind(s, ctx) {
+  if (ctx) {
+    const key = String(s || '').trim();
+    const rec = ctx.fixes && key && Object.prototype.hasOwnProperty.call(ctx.fixes, key) ? ctx.fixes[key] : null;
+    if (rec && (rec.c === 'good' || rec.c === 'bad' || rec.c === 'none')) return { c: rec.c === 'none' ? '' : rec.c, src: 'fix', fix: rec.c };
+    if (ctx.model && typeof examHlPredict === 'function') {
+      const l = examHlPredict(ctx.model, s);
+      if (l) return { c: l === 'none' ? '' : l, src: 'learn', learn: l };
+    }
+  }
+  return { c: examDocsClassifySentence(s), src: 'auto' };
+}
+function examDocsParagraphClass(p, ctx) {
+  const kinds = examDocsSplitSentences(p).map(s => examDocsSentenceKind(s, ctx).c);
   return { bad: kinds.includes('bad'), good: kinds.includes('good') };
+}
+// 1つの文の色の印。自動の色は今までどおり class="examHlGood" / "examHlBad" だけ。
+// 手で直した文は examHlFix、学んだ言い回しで決めた文は examHlLearn を足す（下線で見分ける）。
+// 手直しの最中（ctx.edit）は、色の無い文も含めて文ごとに data-si（段落の中の文の番号）を付け、押せるようにする
+function examDocsSentenceHtml(inner, k, si, ctx) {
+  const edit = !!(ctx && ctx.edit);
+  const cls = [];
+  if (k.c === 'bad') cls.push('examHlBad');
+  else if (k.c === 'good') cls.push('examHlGood');
+  if (k.src === 'fix' && (k.c || edit)) cls.push('examHlFix');
+  else if (k.src === 'learn' && (k.c || edit)) cls.push('examHlLearn');
+  if (edit) cls.push('examHlS');
+  if (cls.length === 0) return inner;
+  return '<span class="' + cls.join(' ') + '"' + (edit ? ' data-si="' + si + '"' : '') + '>' + inner + '</span>';
 }
 // 段落の頭を1字下げるか（v34.0）。ふつうの文で始まる段落だけ下げ、
 // 「（１）」「ア　」「１　」「⑴」「・」「〔設問〕」「弁護士Ｄ：」のような、番号・記号・括弧・話し手で始まる段落は下げない。
@@ -95,7 +123,8 @@ function examDocsParaIndent(p) {
 // 1つの段落をHTMLにする。hl が真なら文ごとに色を付ける
 // pi：段落の番号（出題趣旨で指摘された条文・判例の一覧から、その段落へ飛ぶため・マーカーの位置のため）
 // marks：この段落のマーカー（js/exam-marks.js の examMarksByPara の1段落分。重ならない・並べ済み）
-function examDocsParaHtml(p, hl, pi, marks) {
+// ctx：色分けの手直し・学習（examDocsSentenceKind）。無ければ自動の色分けだけ
+function examDocsParaHtml(p, hl, pi, marks, ctx) {
   const at = pi == null ? '' : ' data-pi="' + pi + '"';
   const text = String(p == null ? '' : p);
   const mk = Array.isArray(marks) && marks.length > 0 && typeof examMarksSliceHtml === 'function' ? marks : null;
@@ -104,31 +133,24 @@ function examDocsParaHtml(p, hl, pi, marks) {
   const cls = examDocsParaIndent(text) ? ' class="examDocIndent"' : '';
   if (!hl) return '<p' + cls + at + '>' + slice(0, text.length) + '</p>';
   let pos = 0;
-  const html = examDocsSplitSentences(text).map(s => {
+  const html = examDocsSplitSentences(text).map((s, si) => {
     const a = pos;
     pos += s.length;
-    const c = examDocsClassifySentence(s);
-    const inner = slice(a, pos);
-    if (c === 'bad') return '<span class="examHlBad">' + inner + '</span>';
-    if (c === 'good') return '<span class="examHlGood">' + inner + '</span>';
-    return inner;
+    return examDocsSentenceHtml(slice(a, pos), examDocsSentenceKind(s, ctx), si, ctx);
   }).join('');
   return '<p' + cls + at + '>' + html + '</p>';
 }
 // 表のマス1つ分の段落（見出し・字下げの見た目は付けない。マスの中の改行 \n は CSS の pre-wrap でそのまま改行）
-function examDocsCellHtml(p, hl, pi, marks) {
+function examDocsCellHtml(p, hl, pi, marks, ctx) {
   const text = String(p == null ? '' : p);
   const mk = Array.isArray(marks) && marks.length > 0 && typeof examMarksSliceHtml === 'function' ? marks : null;
   const slice = (a, b) => mk ? examMarksSliceHtml(text, a, b, mk) : escapeHtml(text.slice(a, b));
   if (!hl) return '<p data-pi="' + pi + '">' + slice(0, text.length) + '</p>';
   let pos = 0;
-  return '<p data-pi="' + pi + '">' + examDocsSplitSentences(text).map(s => {
+  return '<p data-pi="' + pi + '">' + examDocsSplitSentences(text).map((s, si) => {
     const a = pos;
     pos += s.length;
-    const c = examDocsClassifySentence(s);
-    if (c === 'bad') return '<span class="examHlBad">' + slice(a, pos) + '</span>';
-    if (c === 'good') return '<span class="examHlGood">' + slice(a, pos) + '</span>';
-    return slice(a, pos);
+    return examDocsSentenceHtml(slice(a, pos), examDocsSentenceKind(s, ctx), si, ctx);
   }).join('') + '</p>';
 }
 // 資料の表（v34.6〜、tools/exam-fetch/build.py）。t = { at, rows, cols, cells: [[行, 列, 行の数, 列の数], ...] }。
@@ -139,21 +161,23 @@ function examDocsTableValid(t, n) {
   return t.cells.every(c => Array.isArray(c) && c.length === 4 && c.every(v => Number.isInteger(v))
     && c[0] >= 0 && c[1] >= 0 && c[2] >= 1 && c[3] >= 1 && c[0] + c[2] <= t.rows && c[1] + c[3] <= t.cols);
 }
-function examDocsTableHtml(paras, t, hl, marks) {
+function examDocsTableHtml(paras, t, hl, marks, ctx) {
   const byRow = [];
   t.cells.forEach((c, k) => { (byRow[c[0]] = byRow[c[0]] || []).push({ c: c, pi: t.at + k }); });
   let html = '<div class="examDocTableWrap"><table class="examDocTable"><tbody>';
   for (let r = 0; r < t.rows; r++) {
     html += '<tr>' + (byRow[r] || []).sort((a, b) => a.c[1] - b.c[1]).map(x =>
       '<td' + (x.c[2] > 1 ? ' rowspan="' + x.c[2] + '"' : '') + (x.c[3] > 1 ? ' colspan="' + x.c[3] + '"' : '') + '>'
-      + examDocsCellHtml(paras[x.pi], hl, x.pi, marks ? marks[x.pi] : null) + '</td>').join('') + '</tr>';
+      + examDocsCellHtml(paras[x.pi], hl, x.pi, marks ? marks[x.pi] : null, ctx) + '</td>').join('') + '</tr>';
   }
   return html + '</tbody></table></div>';
 }
 // filter: 'all' | 'bad' | 'good'。絞り込むときも見出しは残し、どの設問の話かが分かるようにする
 // opts.tables：資料の表（examDocsTableHtml）。表は、絞り込むときはどれかのマスが当てはまれば表ごと出す
+// opts.hlCtx：色分けの手直し・学習（js/exam-hl.js の examHlContext）
 function examDocsBodyHtml(paras, opts) {
   const hl = !!(opts && opts.hl);
+  const ctx = (opts && opts.hlCtx) || null;
   const filter = (opts && opts.filter) || 'all';
   const ps = paras || [];
   const marks = opts && opts.marks ? opts.marks : null;
@@ -161,7 +185,7 @@ function examDocsBodyHtml(paras, opts) {
   ((opts && opts.tables) || []).forEach(t => { if (examDocsTableValid(t, ps.length) && !tableAt[t.at]) tableAt[t.at] = t; });
   const keep = p => {
     if (filter === 'all' || examDocsIsHeading(p)) return true;
-    const c = examDocsParagraphClass(p);
+    const c = examDocsParagraphClass(p, ctx);
     return filter === 'bad' ? c.bad : c.good;
   };
   let html = '';
@@ -169,12 +193,12 @@ function examDocsBodyHtml(paras, opts) {
     const t = tableAt[pi];
     if (t) {
       const cells = ps.slice(t.at, t.at + t.cells.length);
-      if (filter === 'all' || cells.some(p => p && keep(p))) html += examDocsTableHtml(ps, t, hl, marks);
+      if (filter === 'all' || cells.some(p => p && keep(p))) html += examDocsTableHtml(ps, t, hl, marks, ctx);
       pi += t.cells.length - 1;
       continue;
     }
     if (!keep(ps[pi])) continue;
-    html += examDocsParaHtml(ps[pi], hl, pi, marks ? marks[pi] : null);
+    html += examDocsParaHtml(ps[pi], hl, pi, marks ? marks[pi] : null, ctx);
   }
   // 判例の引用に下線（押すと百選・判例タブ・ほかの年度の指摘。js/exam-refs.js、v33.0〜）
   if (opts && opts.cases && typeof examRefsLinkifyCasesHtml === 'function') html = examRefsLinkifyCasesHtml(html);
@@ -183,12 +207,12 @@ function examDocsBodyHtml(paras, opts) {
   if (typeof linkifyLawRefs === 'function') html = linkifyLawRefs(html, null);
   return html;
 }
-function examDocsCountMarks(paras) {
+function examDocsCountMarks(paras, ctx) {
   let good = 0, bad = 0;
   (paras || []).forEach(p => {
     if (examDocsIsHeading(p)) return;
     examDocsSplitSentences(p).forEach(s => {
-      const c = examDocsClassifySentence(s);
+      const c = examDocsSentenceKind(s, ctx).c;
       if (c === 'good') good++;
       else if (c === 'bad') bad++;
     });
@@ -488,6 +512,7 @@ function openExamDocs(opts) {
 function closeExamDocs() {
   examDocsState.open = false;
   if (typeof examMarksHideBar === 'function') examMarksHideBar();
+  if (typeof examHlHideBar === 'function') examHlHideBar();
   const els = examDocsEls();
   if (els.page) els.page.classList.remove('examDocsOpen');
   if (els.view) els.view.innerHTML = '';
@@ -556,8 +581,10 @@ function examDocsPanelHtml(st, data, kind, view, readMap, locked) {
     html += '<div class="examDocLocked">🔒 解き終えるまで閉じています。<br>「✅ 書き終えた」を押すと開きます。</div></section>';
     return html;
   }
+  // 色分けの手直し・学習（v34.7、js/exam-hl.js）
+  const hlCtx = kind.id === 'jikkan' && typeof examHlContext === 'function' ? examHlContext(st.examType, st.year, st.subject, !!st.hlEdit && view.hl) : null;
   if (kind.id === 'jikkan') {
-    const c = examDocsCountMarks(doc.paras);
+    const c = examDocsCountMarks(doc.paras, hlCtx);
     html += '<div class="examHlBar">'
       + '<label class="examHlToggle"><input type="checkbox" data-act="toggleHl"' + (view.hl ? ' checked' : '') + '> 色分け</label>'
       + '<span class="examHlCount"><span class="examHlGood">良い例 ' + c.good + '</span> <span class="examHlBad">注意点 ' + c.bad + '</span></span>'
@@ -565,10 +592,11 @@ function examDocsPanelHtml(st, data, kind, view, readMap, locked) {
       + [['all', 'すべて'], ['bad', '注意点だけ'], ['good', '良い例だけ']].map(f =>
         '<button type="button" class="examHlFilterBtn' + (view.filter === f[0] ? ' active' : '') + '" data-act="hlFilter" data-filter="' + f[0] + '">' + f[1] + '</button>').join('')
       + '</span>'
-      + '<span class="examHlNote">言い回しで機械的に判定しています</span>'
+      + '<span class="examHlNote">言い回しで機械的に判定し、手で直した文とそこから学んだ言い回しを優先します</span>'
+      + (typeof examHlToolsHtml === 'function' ? examHlToolsHtml(st) : '')
       + '</div>';
   }
-  const opts = kind.id === 'jikkan' ? { hl: view.hl, filter: view.filter, cases: true } : { hl: false, filter: 'all', cases: kind.id === 'shushi' };
+  const opts = kind.id === 'jikkan' ? { hl: view.hl, filter: view.filter, cases: true, hlCtx: hlCtx } : { hl: false, filter: 'all', cases: kind.id === 'shushi' };
   // マーカー（v34.0、js/exam-marks.js）
   if (typeof examMarksForDoc === 'function') opts.marks = examMarksForDoc(st.examType, st.year, st.subject, kind.id, doc.paras);
   if (Array.isArray(doc.tables)) opts.tables = doc.tables;
@@ -603,6 +631,8 @@ async function renderExamDocs() {
   if (!els.view || !examDocsState.open) return;
   const seq = ++examDocsRenderSeq;
   const st = examDocsState;
+  // 色分けを直す文を選んでいたら閉じる（描き直すと、選んだ文の印も、どの資料の文かも変わりうるため）
+  if (typeof examHlHideBar === 'function') examHlHideBar();
   const prevScroll = els.view.dataset.renderedFor === examDocsRenderKey() ? examDocsPanelScrolls(els.view) : null;
   if (!els.view.innerHTML) els.view.innerHTML = '<div class="examDocLoading">読み込み中…</div>';
   let index;
@@ -909,6 +939,8 @@ function examDocsHandleAction(el, evt) {
   const act = el.dataset.act;
   // マーカーの操作（js/exam-marks.js）
   if (/^mk/.test(act || '')) { if (typeof examMarksHandleAction === 'function') examMarksHandleAction(el); return; }
+  // 色分けの手直し（js/exam-hl.js）。'hlFilter' はこの下で扱う
+  if (/^hl(Edit|LearnList|Ignore|Unignore)$/.test(act || '')) { if (typeof examHlHandleAction === 'function') examHlHandleAction(el); return; }
   if (act === 'close') { closeExamDocs(); return; }
   if (act === 'home') { st.year = null; st.message = ''; renderExamDocs(); return; }
   if (act === 'homeExam') { st.examType = el.dataset.exam; renderExamDocs(); return; }
@@ -1037,6 +1069,8 @@ function examDocsHandleChange(el) {
     const v = loadExamDocsView();
     v.hl = !!el.checked;
     saveExamDocsView(v);
+    // 色分けを消したら、色分けの手直しも終える
+    if (!v.hl) st.hlEdit = false;
   } else {
     return;
   }
@@ -1060,6 +1094,8 @@ function initExamDocsFeature() {
     if (!e.target || !e.target.closest) return;
     // 条文リンクは document の委任リスナーに任せる（ここでは止めない）
     if (e.target.closest('.lawRef')) return;
+    // 色分けを直している最中に採点実感の文を押した（js/exam-hl.js）。マーカーより先に見る
+    if (typeof examHlHandleBodyClick === 'function' && examHlHandleBodyClick(e)) return;
     // 本文のマーカーを押した・「文をタップで引く」で文を押した（js/exam-marks.js）
     if (typeof examMarksHandleBodyClick === 'function' && examMarksHandleBodyClick(e)) return;
     const el = e.target.closest('[data-act]');

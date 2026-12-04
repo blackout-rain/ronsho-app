@@ -1264,6 +1264,119 @@ console.log('\n■ 過去問の資料：段落の頭の字下げ・マーカー�
   check('解いている間は、出題趣旨・採点実感のマーカーの文を一覧に出さない', /二つ目/.test(lockedHtml) && !/本問は易しい/.test(lockedHtml) && /解き終えるまで隠しています/.test(lockedHtml), lockedHtml);
 }
 
+console.log('\n■ 採点実感の色分けの手直しと学習（v34.7）');
+{
+  const hl = loadApp(['js/core.js', 'js/past-exam.js', 'js/lawref.js', 'js/exam-docs.js', 'js/exam-refs.js', 'js/exam-marks.js', 'js/exam-hl.js']);
+  const J = v => JSON.parse(JSON.stringify(v));
+  eq('数字は0・英字はＡ・空白は除いてそろえる', hl('examHlNorm')('設問１で Ａ社は　２つ'), '設問0でＡ社は0つ');
+  eq('二項分布：2回のうち2回（割合0.1）', Math.round(Math.exp(hl('examHlLogBinomTail')(2, 2, 0.1)) * 1e6) / 1e6, 0.01);
+  // 手直しの保存
+  const set = hl('examHlSetFix');
+  const m0 = { d: {}, ign: {} };
+  const m1 = J(set(m0, '新司法試験|7|民法', '　結論だけの答案であった。', 'bad', 100));
+  eq('文そのもの（前後の空白を除く）と色・時刻で覚える', m1, { d: { '新司法試験|7|民法': { '結論だけの答案であった。': { c: 'bad', at: 100 } } }, ign: {} });
+  eq('元の値は変えない', J(m0), { d: {}, ign: {} });
+  eq('自動に戻すと消え、空になった資料も消える', J(set(m1, '新司法試験|7|民法', '結論だけの答案であった。', null)), { d: {}, ign: {} });
+  eq('知らない色は自動に戻すのと同じ', J(set(m1, '新司法試験|7|民法', '結論だけの答案であった。', 'red')).d, {});
+  hl('localStorage.setItem("ronshoExamHlFixV1", "[壊れた")');
+  eq('壊れた値でも空として読む', J(hl('loadExamHlFix()')), { d: {}, ign: {} });
+  // 文の色の決め方：手で直した文 ＞ 学んだ言い回し ＞ 自動
+  const kind = hl('examDocsSentenceKind');
+  const fixes = { '検討が不十分な答案が多かった。': { c: 'none', at: 1 }, '結論だけの答案であった。': { c: 'bad', at: 1 }, 'よく書けていた答案もあった。': { c: 'bad', at: 1 } };
+  const model = { good: [{ g: '丁寧な論述', k: 2, r: 0.0001 }], bad: [], none: [] };
+  const ctx = { fixes: fixes, model: model, edit: false };
+  eq('手で直した色を使う（自動の注意点を色なしに）', J(kind('検討が不十分な答案が多かった。', ctx)), { c: '', src: 'fix', fix: 'none' });
+  eq('手で直した色を使う（自動の良い例を注意点に）', kind('よく書けていた答案もあった。', ctx).c, 'bad');
+  eq('学んだ言い回しで決める', J(kind('丁寧な論述をした答案があった。', ctx)), { c: 'good', src: 'learn', learn: 'good' });
+  eq('どちらにも無ければ自動', J(kind('検討が不十分であった。', ctx)), { c: 'bad', src: 'auto' });
+  eq('ctx が無ければ今までどおり自動だけ', J(kind('検討が不十分な答案が多かった。')), { c: 'bad', src: 'auto' });
+  // 描く
+  const body = hl('examDocsBodyHtml');
+  const paras = ['〔設問１〕', '検討が不十分な答案が多かった。結論だけの答案であった。', 'よく書けていた答案もあった。丁寧な論述をした答案があった。', '以上である。'];
+  const h1 = body(paras, { hl: true, filter: 'all', hlCtx: ctx });
+  check('自動の注意点を色なしに直した文は、色を付けない', !/examHlBad[^>]*>検討が不十分/.test(h1) && /検討が不十分な答案が多かった。/.test(h1), h1);
+  check('手で直した文には examHlFix（実線の下線）', /<span class="examHlBad examHlFix">結論だけの答案であった。<\/span>/.test(h1), h1);
+  check('学んだ言い回しで決めた文には examHlLearn（破線の下線）', /<span class="examHlGood examHlLearn">丁寧な論述をした答案があった。<\/span>/.test(h1), h1);
+  check('手直しの最中でなければ、色の無い文に印を付けない', !/data-si/.test(h1) && /data-pi="3">以上である。<\/p>/.test(h1), h1);
+  const h2 = body(paras, { hl: true, filter: 'all', hlCtx: Object.assign({}, ctx, { edit: true }) });
+  check('手直しの最中は、色の無い文も含めて文ごとに押せる印（data-si）を付ける', /<span class="examHlS" data-si="0">以上である。<\/span>/.test(h2) && /<span class="examHlFix examHlS" data-si="0">検討が不十分/.test(h2) && /<span class="examHlGood examHlLearn examHlS" data-si="1">丁寧な/.test(h2), h2);
+  check('「良い例だけ」は直した色で絞り込む', !/検討が不十分/.test(body(paras, { hl: true, filter: 'good', hlCtx: ctx })) && /よく書けていた/.test(body(paras, { hl: true, filter: 'bad', hlCtx: ctx })));
+  eq('数も直した色で数える', J(hl('examDocsCountMarks')(paras, ctx)), { good: 1, bad: 2 });
+  eq('数（直しが無いときは今までどおり）', J(hl('examDocsCountMarks')(paras)), { good: 1, bad: 1 });
+  const tbl = { at: 1, rows: 1, cols: 1, cells: [[0, 0, 1, 1]] };
+  check('表のマスの文にも直した色を使う', /<td><p data-pi="1">[^]*<span class="examHlBad examHlFix">結論だけの答案であった。<\/span>/.test(body(paras, { hl: true, filter: 'all', hlCtx: ctx, tables: [tbl] })));
+
+  // 学習：本物の採点実感と言い回しの表で確かめる
+  const stats = JSON.parse(read('data/exam/hl-stats.json'));
+  const files = fs.readdirSync(path.join(ROOT, 'data', 'exam')).filter(f => /^shiho-R\d+\.json$/.test(f)).sort();
+  const docs = [];
+  files.forEach(f => {
+    const d = JSON.parse(read('data/exam/' + f));
+    Object.keys(d.subjects).forEach(s => {
+      const j = d.subjects[s].jikkan;
+      if (!j) return;
+      const sents = [];
+      j.paras.forEach(p => { if (!hl('examDocsIsHeading')(p)) hl('examDocsSplitSentences')(p).forEach(t => sents.push(t)); });
+      docs.push({ key: '新司法試験|' + f.match(/R(\d+)/)[1] + '|' + s, sents: sents });
+    });
+  });
+  const allSents = docs.flatMap(d => d.sents);
+  // 「〜にとどまった」（自動の色分けには無い言い回し）を、3つの科目・年度で1文ずつ注意点に直す
+  const picks = [];
+  docs.forEach(d => { if (picks.length >= 3) return; const t = d.sents.find(s => /にとどまった/.test(s)); if (t) picks.push({ doc: d.key, t: t }); });
+  check('「にとどまった」の文が3つの科目・年度にある', picks.length === 3);
+  let fm = { d: {}, ign: {} };
+  const learn = hl('examHlLearn'), predict = hl('examHlPredict');
+  fm = set(fm, picks[0].doc, picks[0].t, 'bad', 1);
+  eq('1文直しただけでは学ばない', J(learn(fm, stats)).bad, []);
+  picks.slice(1).forEach(p => { fm = set(fm, p.doc, p.t, 'bad', 1); });
+  const lm = learn(fm, stats);
+  check('3文直すと「にとどまった」を注意点の言い回しとして学ぶ', lm.bad.some(x => x.g.indexOf('とどまった') >= 0), JSON.stringify(J(lm.bad)));
+  const picked = new Set(picks.map(p => p.t.trim()));
+  const others = allSents.filter(s => !picked.has(s.trim()));
+  const hit = others.filter(s => /にとどまった/.test(s));
+  const hitBad = hit.filter(s => predict(lm, s) === 'bad').length;
+  check('直していない「にとどまった」の文の多くが注意点になる', hitBad >= hit.length * 0.3, hitBad + '/' + hit.length);
+  const stray = others.filter(s => !/にとどま/.test(s) && predict(lm, s) === 'bad' && hl('examDocsClassifySentence')(s) !== 'bad').length;
+  check('関係のない文はほとんど変わらない（全体の0.5%以下）', stray <= allSents.length * 0.005, stray + '/' + allSents.length);
+  eq('注意点に直しただけでは、良い例の言い回しは学ばない', J(lm.good), []);
+  // 同じ言い回しを別の色にも直していれば、その言い回しは使わない
+  const conflict = set(fm, docs[0].key, 'この点の検討にとどまった答案は高く評価できた。', 'good', 1);
+  check('ほかの色に直した文にもある言い回しは使わない', !learn(conflict, stats).bad.some(x => x.g === 'にとどまった'));
+  // 外した言い回し
+  const g0 = lm.bad[0].g;
+  check('✕で外した言い回しは学習に使わない', !learn(hl('examHlSetIgnore')(fm, g0, true, 5), stats).bad.some(x => x.g === g0));
+  eq('外した言い回しを全部戻す', J(hl('examHlSetIgnore')(hl('examHlSetIgnore')(fm, g0, true, 5), null).ign), {});
+  // 同じ文を2か所で直しても1つと数える
+  let dup = { d: {}, ign: {} };
+  dup = set(dup, '新司法試験|1|民法', picks[0].t, 'bad', 1);
+  dup = set(dup, '新司法試験|2|民法', picks[0].t, 'bad', 1);
+  eq('同じ文を2か所で直しても、1文として数える（それだけでは学ばない）', J(learn(dup, stats)).bad, []);
+  eq('言い回しの表が無ければ学ばない', learn(fm, null), null);
+  // 言い回しの表は最新か
+  const rebuiltHl = require(path.join(ROOT, 'tools', 'exam-fetch', 'build-refs.js')).buildHlStats();
+  eq('data/exam/hl-stats.json は最新（資料を作り直したら node tools/exam-fetch/build-refs.js）', JSON.stringify(stats) === JSON.stringify(rebuiltHl), true);
+  check('言い回しの表に、その年の論点の言葉（15科目・年度未満）を入れない', !Object.prototype.hasOwnProperty.call(stats.g, '違法性の承継'));
+
+  // 画面の部品
+  hl('localStorage.removeItem("ronshoExamHlFixV1")');
+  hl('examDocsState.examType = "新司法試験"; examDocsState.year = 7; examDocsState.subject = "民法"; examDocsState.hlEdit = false;');
+  const tools = hl('examHlToolsHtml');
+  check('「色分けを直す」のボタン', /data-act="hlEdit"[^>]*>✏️ 色分けを直す/.test(tools(hl('examDocsState'))) && !/examHlEditPanel/.test(tools(hl('examDocsState'))));
+  hl('examDocsState.hlEdit = true; examDocsState.hlLearnOpen = true; examHlStatsData = ' + JSON.stringify({ n: stats.n, g: stats.g }) + ';');
+  hl('saveExamHlFix')(fm);
+  const toolsOn = tools(hl('examDocsState'));
+  check('直している最中は説明・直した数・学んだ言い回し（✕つき）を出す', /examHlEditPanel/.test(toolsOn) && /この資料 0件・全部で 3件/.test(toolsOn) && /data-act="hlIgnore" data-g="[^"]*とどまった/.test(toolsOn), toolsOn);
+  const ctxNow = J(hl('examHlContext("新司法試験", 7, "民法", true)'));
+  check('今の手直しと学んだ結果で ctx を作る', ctxNow.edit === true && ctxNow.model && ctxNow.model.bad.length > 0);
+  // 同期・バックアップ・読み込み
+  const sync = read('drive-sync.js'), bk = read('js/backup.js'), idx = read('index.html'), sw = read('sw.js');
+  check('手直しは同期の対象（snapshot・applyRemoteData・競合の表示）', /examHlFix: read\(EXAM_HL_FIX_KEY, \{\}\)/.test(sync) && /write\(EXAM_HL_FIX_KEY,/.test(sync) && /examHlFix: '🎨/.test(sync));
+  check('手直しは手動バックアップから戻せる', /data\.examHlFix[\s\S]{0,120}ronshoExamHlFixV1/.test(bk));
+  check('index.html で exam-hl.js を exam-docs.js・exam-marks.js の後に読み、オフライン用にも入れる', idx.indexOf('js/exam-hl.js') > idx.indexOf('js/exam-marks.js') && sw.includes("'./js/exam-hl.js'") && sw.includes("'./data/exam/hl-stats.json'"));
+  check('色分けを直している最中の文の押下は、マーカーより先に見る', (() => { const ed = read('js/exam-docs.js'); return ed.indexOf('examHlHandleBodyClick(e)') > 0 && ed.indexOf('examHlHandleBodyClick(e)') < ed.indexOf('examMarksHandleBodyClick(e)'); })());
+}
+
 console.log('\n■ 出題趣旨の条文・判例：読み取り・索引・照合（v33.0）');
 {
   const rf = loadApp(['js/core.js', 'js/past-exam.js', 'js/precedent.js', 'js/lawref.js', 'js/exam-docs.js', 'js/exam-refs.js']);
