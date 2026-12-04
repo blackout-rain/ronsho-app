@@ -256,6 +256,8 @@ function restoreFromBackupPayload(data) {
   if (data.lawHistory && typeof data.lawHistory === 'object' && !Array.isArray(data.lawHistory)) localStorage.setItem('ronshoLawHistoryV1', JSON.stringify(data.lawHistory));
   // 過去問の資料のマーカー（v34.0〜）。古いバックアップには無いので、そのときは今のマーカーを残す
   if (data.examMarks && typeof data.examMarks === 'object' && !Array.isArray(data.examMarks)) localStorage.setItem('ronshoExamMarksV1', JSON.stringify(data.examMarks));
+  // 採点実感の色分けの手直し（v34.7〜）。古いバックアップには無いので、そのときは今の手直しを残す
+  if (data.examHlFix && typeof data.examHlFix === 'object' && !Array.isArray(data.examHlFix)) localStorage.setItem('ronshoExamHlFixV1', JSON.stringify(data.examHlFix));
   if (entries.length > 0) {
     downloadBtn.style.display = 'inline-block';
     downloadLogBtn.style.display = 'inline-block';
