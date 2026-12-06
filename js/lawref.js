@@ -56,8 +56,9 @@ const LAWREF_ALIAS_PATTERN = Object.keys(LAWREF_ALIAS_TO_LID)
 const LAWREF_NUM_PATTERN = '[0-9０-９一二三四五六七八九十百千]+';
 // 法律名＋条（「民法90条」「第九十条」「121条の2」「14条1項」など）か、
 // 法律名の無い条番号（科目から推測）のどちらかにマッチする
+// 「同法第２１８条」の「同法」は、直前に出た法律名で読む（lawrefFindRefs の state）
 const LAWREF_RE = new RegExp(
-  '(?:(?<law>' + LAWREF_ALIAS_PATTERN + '))?第?(?<num>' + LAWREF_NUM_PATTERN + ')条'
+  '(?:(?<law>' + LAWREF_ALIAS_PATTERN + '|同法))?第?(?<num>' + LAWREF_NUM_PATTERN + ')条'
   + '(?:の(?<branch>' + LAWREF_NUM_PATTERN + '))?'
   + '(?:第?(?<para>' + LAWREF_NUM_PATTERN + ')項)?',
   'g'
@@ -79,15 +80,96 @@ function lawrefParseNum(s) {
   if (!seen) return NaN;
   return result + temp;
 }
+// --- 文中に出た法律名（「同法」が指す先）---
+// 漢字・カタカナの続きが「法」で終わる語を法律名とみる（「老人福祉法上」「刑法第」「児童福祉法は」）。
+// 「法」の後ろに漢字が続くと別の語（「法則」「法的」「違法性」）なので、上・第・等などの後ろだけ認める
+const LAWREF_MENTION_RE = /[一-龥々〆ヵヶァ-ヴー]*法(?=[上第等及又並違所内中附施]|[^一-龥々〆ヵヶァ-ヴー]|$)/g;
+// 法律名ではない「…法」（出てきても「同法」の指す先を変えない）。
+// 語そのものか、語の終わり（「判断方法」「刑事司法」）。「労働組合法」のように「合法」で終わる法律があるので、終わりの方は絞る
+const LAWREF_NOT_LAW_RE = /^(?:方|違|適|合|不|司|手|立|用|文|作|論|技|寸|製|療|兵|除|加|算)?法$|(?:方|違|適|不|司|手)法$/;
+// 「同法」「本法」など、それ自体は法律名でない指示語
+const LAWREF_DEIXIS_RE = /^(?:同|本|両|各|新|前|後|当該)法$/;
+// 「旧民法」「改正前民法」「明治憲法」などは今の法律ではない
+const LAWREF_OLD_PREFIX_RE = /(?:旧|改正前の?|前|明治|帝国)$/;
+// 条番号を並べるときの区切り（「民法第１９２条，第１９３条」「第１０条の４第１項若しくは第１１条第１項」）
+const LAWREF_CHAIN_RE = /^\s*(?:[、，,・]|及び|並びに|又は|若しくは|ないし|乃至|から|[～〜])\s*$/;
+// 文中の法律名の出現を {index, end, lid, art} の並びにする。lid は今の法律（LAWREF_LAWS）の id、
+// それ以外の法律（「老人福祉法」「旧民法」など）は null。art は、すぐ後に条番号が続くか（「刑法第１０４条」）。
+// 法律名でない語・指示語は入れない
+const LAWREF_ART_AFTER_RE = new RegExp('^第?(?:' + LAWREF_NUM_PATTERN + ')条');
+function lawrefFindMentions(text) {
+  const src = String(text || '');
+  const out = [];
+  LAWREF_MENTION_RE.lastIndex = 0;
+  let m;
+  while ((m = LAWREF_MENTION_RE.exec(src)) !== null) {
+    const w = m[0];
+    let lid = null;
+    if (LAWREF_ALIAS_TO_LID[w]) {
+      lid = LAWREF_ALIAS_TO_LID[w];
+    } else if (LAWREF_DEIXIS_RE.test(w) || LAWREF_NOT_LAW_RE.test(w)) {
+      continue;
+    } else {
+      // 「日本国憲法」「当該民法」のように、知っている法律名で終わるとき（前に付く語が旧・改正前などなら別の法律）
+      const alias = Object.keys(LAWREF_ALIAS_TO_LID).filter(a => w.endsWith(a)).sort((a, b) => b.length - a.length)[0];
+      if (alias && !LAWREF_OLD_PREFIX_RE.test(w.slice(0, w.length - alias.length))) lid = LAWREF_ALIAS_TO_LID[alias];
+    }
+    const end = m.index + w.length;
+    out.push({ index: m.index, end: end, lid: lid, art: LAWREF_ART_AFTER_RE.test(src.slice(end)) });
+  }
+  return out;
+}
+// 「同法」が指す法律の id。読めない・迷うときは null（まちがったリンクより、リンク無しの方がよい）。
+// mentions：同じ文の中で、それまでに出た法律名（古い順）。
+// ・直前の法律名に条番号が続いていれば（「刑事訴訟法第２１８条第５項…同法第２１８条第１項」）その法律
+// ・続いていないとき（「…行政手続法の適用除外…同法第１１条」）は、その前に条番号つきで出た法律が別なら迷うので読まない
+function lawrefResolveSameLaw(mentions) {
+  const prev = mentions[mentions.length - 1];
+  if (!prev || !prev.lid) return null;
+  if (prev.art) return prev.lid;
+  for (let i = mentions.length - 2; i >= 0; i--) {
+    if (mentions[i].art) return mentions[i].lid === prev.lid ? prev.lid : null;
+  }
+  return prev.lid;
+}
 // テキスト中の条文参照を、DOM生成前に純粋なデータとして抜き出す
 // （Nodeでの単体検証ができるよう、DOM操作とは分離している）
-function lawrefFindRefs(text, subject) {
+// state（省略可）：前の文の法律名を持ち回る入れ物（最初は {}）。「同法」は、この文の中で前に出た法律名で読み
+// （lawrefResolveSameLaw）、この文の前の方に法律名が無ければ state の分（法律名の出た最後の文）で読む。
+// 読み終えたら、この文に法律名があれば state をこの文の分に書き換える（続けて次の文を読むとき用）
+function lawrefFindRefs(text, subject, state) {
   const out = [];
+  const src = String(text || '');
+  const mentions = lawrefFindMentions(src);
+  const prior = (state && Array.isArray(state.mentions)) ? state.mentions : [];
+  const before = (index) => mentions.filter(x => x.index < index);
   LAWREF_RE.lastIndex = 0;
   let m;
-  while ((m = LAWREF_RE.exec(text)) !== null) {
+  // 直前の条番号（拾わなかったものも lid: null で持つ）。「同法第２２５条第１項、第１６８条第１項」の2つ目のように、
+  // 読点・「及び」などだけを挟んで続く法律名なしの条番号は、その法律のもの
+  let last = null;
+  while ((m = LAWREF_RE.exec(src)) !== null) {
     const g = m.groups || {};
-    const lid = (g.law && LAWREF_ALIAS_TO_LID[g.law]) || LAWREF_SUBJECT_DEFAULT[subject] || null;
+    const chained = !g.law && last && LAWREF_CHAIN_RE.test(src.slice(last.end, m.index));
+    let lid;
+    let old = false;
+    if (g.law === '同法') {
+      // この文に法律名が出ていればこの文の中だけで、出ていなければ前の文（法律名の出た最後の文）で読む
+      const b = before(m.index);
+      lid = lawrefResolveSameLaw(b.length > 0 ? b : prior);
+    } else if (g.law) {
+      lid = LAWREF_ALIAS_TO_LID[g.law];
+      old = /(?:旧|改正前の?)$/.test(src.slice(Math.max(0, m.index - 4), m.index));
+    } else if (chained) {
+      lid = last.lid;
+      old = last.old;
+    } else {
+      // 「老人福祉法第１１条」のように、ほかの法律名のすぐ後の条番号は科目から推さない
+      const b = before(m.index);
+      const prev = b[b.length - 1];
+      lid = (prev && prev.end === m.index && !prev.lid) ? null : (LAWREF_SUBJECT_DEFAULT[subject] || null);
+    }
+    last = { end: m.index + m[0].length, lid: null, old: old };
     if (!lid || !LAWREF_LAWS[lid]) continue;
     const num = lawrefParseNum(g.num);
     if (!Number.isFinite(num) || num < 1 || num > 2000) continue;
@@ -95,7 +177,8 @@ function lawrefFindRefs(text, subject) {
     if (g.branch && (!Number.isFinite(branch) || branch < 1 || branch > 99)) continue;
     const para = g.para ? lawrefParseNum(g.para) : null;
     if (g.para && (!Number.isFinite(para) || para < 1 || para > 30)) continue;
-    const lawName = g.law || LAWREF_LAWS[lid].name;
+    last.lid = lid;
+    const lawName = (g.law && g.law !== '同法') ? g.law : LAWREF_LAWS[lid].name;
     out.push({
       index: m.index,
       length: m[0].length,
@@ -104,11 +187,16 @@ function lawrefFindRefs(text, subject) {
       num: num,
       branch: branch,
       para: para,
+      same: g.law === '同法',
+      chained: !!chained,
+      old: old,
       label: lawName + num + '条' + (branch ? 'の' + branch : '') + (para ? '第' + para + '項' : '')
     });
   }
+  if (state && mentions.length > 0) state.mentions = mentions.map(x => ({ lid: x.lid, art: x.art }));
   return out;
 }
+
 // 表示用HTML中の条文参照に下線リンク（span.lawRef）を付ける。
 // 保存データは変えず、表示のたびに掛けるだけなので二重化しない
 function linkifyLawRefs(html, subject) {
@@ -122,8 +210,10 @@ function linkifyLawRefs(html, subject) {
     if (n.parentElement && n.parentElement.closest && n.parentElement.closest('.lawRef')) continue;
     textNodes.push(n);
   }
+  // 「同法」は前の段落で出た法律名も指せるよう、文書の順に読み継ぐ
+  const state = {};
   textNodes.forEach(n => {
-    const refs = lawrefFindRefs(n.nodeValue, subject);
+    const refs = lawrefFindRefs(n.nodeValue, subject, state);
     if (refs.length === 0) return;
     const frag = document.createDocumentFragment();
     let pos = 0;
@@ -592,14 +682,31 @@ function lawrefItemsHtml(items, depth) {
     + (it.label ? '<span class="lawRefParaNum">' + escapeHtml(it.label) + '</span>' : '')
     + escapeHtml(it.text) + '</div>' + lawrefItemsHtml(it.children, depth + 1)).join('');
 }
+// 原文に項の番号が無い法律（刑事訴訟法など、古い法律は e-Gov でも第2項以下に「２」が無い）のために、
+// 六法と同じ丸数字（②③…）を薄く付ける。21以上は（21）
+function lawrefAutoParaLabel(num) {
+  if (!(num >= 2)) return '';
+  return num <= 20 ? String.fromCharCode(0x2460 + num - 1) : '（' + num + '）';
+}
 // hitPara：「民法90条第2項」のように項が指定された参照の項番号（その項を強調表示する）
 function lawrefArticleBodyHtml(data, hitPara) {
   let html = '';
   if (data.caption) html += '<div class="lawRefCaption">' + escapeHtml(data.caption) + '</div>';
   if (data.title) html += '<div class="lawRefTitle">' + escapeHtml(data.title) + '</div>';
-  html += data.paras.map(p => '<div class="lawRefPara' + (hitPara && p.num === hitPara ? ' lawRefParaHit' : '') + '" data-para="' + p.num + '">'
-    + (p.label ? '<span class="lawRefParaNum">' + escapeHtml(p.label) + '</span>' : '')
-    + escapeHtml(p.text) + '</div>' + lawrefItemsHtml(p.items, 1) + lawrefTablesHtml(p.tables)).join('');
+  const many = data.paras.length > 1;
+  // 指定の項が無い（改正で項がずれた・削られた、指定のまちがい）ときは、そう書く
+  if (hitPara && !data.paras.some(p => p.num === hitPara)) {
+    html += '<div class="lawRefParaMissing">この条に第' + hitPara + '項はありません（今の条文は第' + (data.paras.length || 1) + '項まで。改正で項の番号が変わったのかもしれません）。</div>';
+  }
+  html += data.paras.map(p => {
+    const auto = !p.label && many ? lawrefAutoParaLabel(p.num) : '';
+    const hit = hitPara && p.num === hitPara;
+    return '<div class="lawRefPara' + (hit ? ' lawRefParaHit' : '') + '" data-para="' + p.num + '">'
+      + (p.label ? '<span class="lawRefParaNum">' + escapeHtml(p.label) + '</span>' : '')
+      + (auto ? '<span class="lawRefParaNum lawRefParaNumAuto" title="第' + p.num + '項（原文には項の番号が無いので、アプリが付けたもの）">' + auto + '</span>' : '')
+      + (hit ? '<span class="lawRefParaHitTag">第' + p.num + '項</span>' : '')
+      + escapeHtml(p.text) + '</div>' + lawrefItemsHtml(p.items, 1) + lawrefTablesHtml(p.tables);
+  }).join('');
   return html;
 }
 function lawrefTablesHtml(tables) {
