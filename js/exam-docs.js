@@ -140,14 +140,15 @@ function examDocsSentencePiecesHtml(s, a, slice, si, ctx) {
 }
 // 1つの文の色の印。自動の色は今までどおり class="examHlGood" / "examHlBad" だけ。
 // 手で直した文は examHlFix、学んだ言い回しで決めた文は examHlLearn を足す（下線で見分ける）。
+// 色なしに直した文・切れ目には下線を付けない（手直しの最中も。v34.12）。
 // 手直しの最中（ctx.edit）は、色の無い文も含めて文ごとに data-si（段落の中の文の番号）を付け、押せるようにする
 function examDocsSentenceHtml(inner, k, si, ctx) {
   const edit = !!(ctx && ctx.edit);
   const cls = [];
   if (k.c === 'bad') cls.push('examHlBad');
   else if (k.c === 'good') cls.push('examHlGood');
-  if (k.src === 'fix' && (k.c || edit)) cls.push('examHlFix');
-  else if (k.src === 'learn' && (k.c || edit)) cls.push('examHlLearn');
+  if (k.src === 'fix' && k.c) cls.push('examHlFix');
+  else if (k.src === 'learn' && k.c) cls.push('examHlLearn');
   if (edit) cls.push('examHlS');
   if (cls.length === 0) return inner;
   return '<span class="' + cls.join(' ') + '"' + (edit ? ' data-si="' + si + '"' : '') + '>' + inner + '</span>';

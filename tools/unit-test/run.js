@@ -1345,7 +1345,9 @@ console.log('\n■ 採点実感の色分けの手直しと学習（v34.7）');
   check('学んだ言い回しで決めた文には examHlLearn（破線の下線）', /<span class="examHlGood examHlLearn">丁寧な論述をした答案があった。<\/span>/.test(h1), h1);
   check('手直しの最中でなければ、色の無い文に印を付けない', !/data-si/.test(h1) && /data-pi="3">以上である。<\/p>/.test(h1), h1);
   const h2 = body(paras, { hl: true, filter: 'all', hlCtx: Object.assign({}, ctx, { edit: true }) });
-  check('手直しの最中は、色の無い文も含めて文ごとに押せる印（data-si）を付ける', /<span class="examHlS" data-si="0">以上である。<\/span>/.test(h2) && /<span class="examHlFix examHlS" data-si="0">検討が不十分/.test(h2) && /<span class="examHlGood examHlLearn examHlS" data-si="1">丁寧な/.test(h2), h2);
+  check('手直しの最中は、色の無い文も含めて文ごとに押せる印（data-si）を付ける', /<span class="examHlS" data-si="0">以上である。<\/span>/.test(h2) && /<span class="examHlS" data-si="0">検討が不十分/.test(h2) && /<span class="examHlGood examHlLearn examHlS" data-si="1">丁寧な/.test(h2), h2);
+  // v34.12：色なしに直した文は、手直しの最中も下線（examHlFix）を付けない（仕様の変更。v34.11 までは最中だけ付けていた）
+  check('色なしに直した文は、手直しの最中も下線を付けない', !/examHlFix[^>]*>検討が不十分/.test(h2) && !/examHlFix[^>]*>検討が不十分/.test(h1), h2);
   check('「良い例だけ」は直した色で絞り込む', !/検討が不十分/.test(body(paras, { hl: true, filter: 'good', hlCtx: ctx })) && /よく書けていた/.test(body(paras, { hl: true, filter: 'bad', hlCtx: ctx })));
   eq('数も直した色で数える', J(hl('examDocsCountMarks')(paras, ctx)), { good: 1, bad: 2 });
   eq('数（直しが無いときは今までどおり）', J(hl('examDocsCountMarks')(paras)), { good: 1, bad: 1 });
@@ -1497,6 +1499,8 @@ console.log('\n■ 採点実感の色分け：文の一部・なぞった範囲�
   eq('一部だけ色を変えた文は、その色にも数える', J(hl('examDocsCountMarks')(paras, ctxOf(m2))), { good: 2, bad: 1 });
   check('「良い例だけ」に、一部だけ良い例の段落も出す', /結論は妥当/.test(body(paras, { hl: true, filter: 'good', hlCtx: ctxOf(m2) })));
   const mn = J(part({ d: {}, ign: {} }, DK, S, 10, 22, 'none', 1));
+  const hn = body([S], { hl: true, filter: 'all', hlCtx: ctxOf(mn) }), hne = body([S], { hl: true, filter: 'all', hlCtx: ctxOf(mn, true) });
+  check('一部を色なしに直したところには、下線を付けない（手直しの最中も。v34.12）', !hn.includes('examHlFix') && !hne.includes('examHlFix') && /<span class="examHlS" data-si="0">[^<]+<\/span>/.test(hne) && hne.includes('examHlBad examHlS'), hn + '\n' + hne);
   eq('自動の注意点の一部を色なしにしても、残りが注意点なら注意点に数える', J(hl('examDocsCountMarks')([S], ctxOf(mn))), { good: 0, bad: 1 });
 
   // 読点（、）までの区切り・押したところ

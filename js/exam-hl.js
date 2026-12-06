@@ -397,7 +397,7 @@ function examHlToolsHtml(st) {
   const all = examHlFixCount(map);
   html += '<div class="examHlEditPanel">'
     + '<div class="examHlEditHint">文を押すと読点（、）までの区切りを、なぞると選んだところ（文の一部・いくつかの文）を、良い例・注意点・色なしに直せます（下の帯の「文全体」で文ごとにも）。直した文から言い回しを学び、ほかの文（ほかの年度・科目の採点実感も）の色分けに使います。'
-    + '<br>下線：<span class="examHlLegend examHlFix">手で直した</span> <span class="examHlLegend examHlLearn">学んだ言い回しで決めた</span>'
+    + '<br>下線：<span class="examHlLegend examHlFix">手で直した</span> <span class="examHlLegend examHlLearn">学んだ言い回しで決めた</span>（色なしに直した文には付けません）'
     + '（直した文：この資料 ' + here + '件・全部で ' + all + '件）</div>';
   html += examHlLearnedHtml(st, map);
   html += '</div>';
