@@ -940,7 +940,7 @@ function examDocsHandleAction(el, evt) {
   // マーカーの操作（js/exam-marks.js）
   if (/^mk/.test(act || '')) { if (typeof examMarksHandleAction === 'function') examMarksHandleAction(el); return; }
   // 色分けの手直し（js/exam-hl.js）。'hlFilter' はこの下で扱う
-  if (/^hl(Edit|LearnList|Ignore|Unignore)$/.test(act || '')) { if (typeof examHlHandleAction === 'function') examHlHandleAction(el); return; }
+  if (/^hl(Edit|LearnList|Ignore|Unignore|Ok)$/.test(act || '')) { if (typeof examHlHandleAction === 'function') examHlHandleAction(el); return; }
   if (act === 'close') { closeExamDocs(); return; }
   if (act === 'home') { st.year = null; st.message = ''; renderExamDocs(); return; }
   if (act === 'homeExam') { st.examType = el.dataset.exam; renderExamDocs(); return; }

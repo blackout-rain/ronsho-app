@@ -6,9 +6,11 @@
 // を受け持つ。決まる順は「手で直した文 ＞ 学んだ言い回し ＞ 自動」。
 //
 // 保存：ronshoExamHlFixV1（他の端末にも同期・手動バックアップの対象）
-//   形：{ d: { "新司法試験|7|民法": { "<文>": { c: 'good'|'bad'|'none', at: 直した時刻 } } }, ign: { "<言い回し>": 外した時刻 } }
+//   形：{ d: { "新司法試験|7|民法": { "<文>": { c: 'good'|'bad'|'none', at: 直した時刻 } } }, ign: { "<言い回し>": 外した時刻 },
+//         ok: { "<言い回し>": { c, at } } }
 //   文は位置ではなく文そのもので覚える（資料を作り直して段落がずれても効くように）。
 //   ign は「学んだ言い回し」の一覧で ✕ を押して、学習に使わないことにした言い回し。
+//   ok は「候補」（v34.8〜）から ✓ で確定した言い回し。確定した言い回しは、それだけで文の色を決める。
 //
 // 学び方（言い回しの傾向）：直した文の3〜6字のつながりのうち、
 //   ・同じ色に直した文の2つ以上に出てくる
@@ -18,6 +20,9 @@
 // を「その色の言い回し」とする。文に入っている言い回しの珍しさ（-log 出る割合）を足し、
 // 6以上で、ほかの色の2倍以上なら、その色にする。実データ（令和の採点実感 約5,500文）で、
 // 2〜3文直すと同じ言い回しの文に広がり、関係のない文はほとんど変わらないことを確かめて決めた値。
+// ただしこの条件では、種類のちがう文を2文ずつ直してもほとんど学ばない（v34.7 の実機で、学んだ言い回しが0のまま）。
+// 条件をゆるめると関係のない文の色も変わるため、v34.8 からは、同じ色に直した2文以上に共通する言い回しを
+// 「候補」として出し、利用者が ✓ で確定したものを使う（examHlCandidates・ok）。
 const EXAM_HL_FIX_KEY = 'ronshoExamHlFixV1';
 const EXAM_HL_STATS_URL = 'data/exam/hl-stats.json';
 const EXAM_HL_NMIN = 3;
@@ -28,6 +33,7 @@ const EXAM_HL_MIN_SUPPORT = 2;     // 同じ色に直した文の、いくつ以
 const EXAM_HL_ALPHA = 1e-3;        // たまたま重なった見込み（二項分布）がこれ以下なら、その色の言い回し
 const EXAM_HL_THRESHOLD = 6;       // 文の点（-log 出る割合 の合計）がこれ以上なら学んだ色にする
 const EXAM_HL_CLASSES = ['good', 'bad', 'none'];
+const EXAM_HL_CAND_MAX = 12;        // 候補を色ごとにいくつまで出すか
 const EXAM_HL_LABELS = { good: '良い例', bad: '注意点', none: '色なし' };
 
 // 文字の決まり：空白を除き、数字は 0、英字は Ａ にまとめる（「設問１」「設問２」、「Ａ社」「Ｂ社」を同じに扱う）
@@ -100,18 +106,22 @@ function examHlFixValid(v) {
 function loadExamHlFix() {
   try {
     const v = JSON.parse(localStorage.getItem(EXAM_HL_FIX_KEY) || '{}');
-    if (!examHlFixValid(v)) return { d: {}, ign: {} };
-    return { d: examHlFixValid(v.d) ? v.d : {}, ign: examHlFixValid(v.ign) ? v.ign : {} };
-  } catch (e) { return { d: {}, ign: {} }; }
+    if (!examHlFixValid(v)) return { d: {}, ign: {}, ok: {} };
+    return { d: examHlFixValid(v.d) ? v.d : {}, ign: examHlFixValid(v.ign) ? v.ign : {}, ok: examHlFixValid(v.ok) ? v.ok : {} };
+  } catch (e) { return { d: {}, ign: {}, ok: {} }; }
 }
 function saveExamHlFix(map) {
-  try { localStorage.setItem(EXAM_HL_FIX_KEY, JSON.stringify(map || { d: {}, ign: {} })); } catch (e) {}
+  try { localStorage.setItem(EXAM_HL_FIX_KEY, JSON.stringify(map || { d: {}, ign: {}, ok: {} })); } catch (e) {}
   if (typeof window !== 'undefined' && typeof window.ronshoSyncNotifyChange === 'function') window.ronshoSyncNotifyChange();
 }
 // 文 sentence の色を c（'good'|'bad'|'none'、null なら自動に戻す）にした新しい map を返す（引数は書き換えない）
-function examHlSetFix(map, docKey, sentence, c, now) {
+// 引数を書き換えないための写し（v34.7 の保存には ok が無いので、そのときは空にする）
+function examHlCopy(map) {
   const src = map && typeof map === 'object' ? map : {};
-  const out = { d: Object.assign({}, src.d || {}), ign: Object.assign({}, src.ign || {}) };
+  return { d: Object.assign({}, src.d || {}), ign: Object.assign({}, src.ign || {}), ok: Object.assign({}, src.ok || {}) };
+}
+function examHlSetFix(map, docKey, sentence, c, now) {
+  const out = examHlCopy(map);
   const key = examHlSentKey(sentence);
   if (!key) return out;
   const doc = Object.assign({}, out.d[docKey] || {});
@@ -121,11 +131,18 @@ function examHlSetFix(map, docKey, sentence, c, now) {
   return out;
 }
 // 学んだ言い回しを使わないことにする（on=false で戻す。phrase が null なら全部戻す）
+// 確定した言い回しを外すときも、ここで ok から消す（✕ は確定も取り消す）
 function examHlSetIgnore(map, phrase, on, now) {
-  const src = map && typeof map === 'object' ? map : {};
-  const out = { d: Object.assign({}, src.d || {}), ign: Object.assign({}, src.ign || {}) };
+  const out = examHlCopy(map);
   if (phrase == null) { out.ign = {}; return out; }
-  if (on) out.ign[phrase] = now || Date.now(); else delete out.ign[phrase];
+  if (on) { out.ign[phrase] = now || Date.now(); delete out.ok[phrase]; } else delete out.ign[phrase];
+  return out;
+}
+// 候補の言い回しを色 c に確定する（c が null なら確定をやめる）。確定したら、外した印は消す
+function examHlSetOk(map, phrase, c, now) {
+  const out = examHlCopy(map);
+  if (!phrase) return out;
+  if (EXAM_HL_CLASSES.includes(c)) { out.ok[phrase] = { c: c, at: now || Date.now() }; delete out.ign[phrase]; } else delete out.ok[phrase];
   return out;
 }
 // 直した文の一覧（学習に使う）：[{ t: 文, c, doc }]
@@ -162,10 +179,12 @@ function examHlLogBinomTail(n, k, p) {
   return Math.log(Math.max(sum, 1e-300));
 }
 // 直した文から、色ごとの言い回しを学ぶ。stats が無ければ null（学ばない）。
-// 返す形：{ good: [{ g: 言い回し, k: 出てきた直した文の数, r: 全体で出る割合 }], bad: [...], none: [...], n: 直した文の数 }
+// 返す形：{ good: [{ g: 言い回し, k: 出てきた直した文の数, r: 全体で出る割合, ok: 確定したものか }], bad: [...], none: [...],
+//          cand: { good: [{ g, k, r }], bad: [...], none: [...] }（まだ使っていない候補）, n: 直した文の数 }
 function examHlLearn(map, stats) {
   if (!stats || !stats.g || !(stats.n > 0)) return null;
   const ign = (map && map.ign) || {};
+  const okMap = (map && map.ok && typeof map.ok === 'object') ? map.ok : {};
   const examples = examHlFixExamples(map);
   const total = {};
   const df = {};
@@ -182,22 +201,33 @@ function examHlLearn(map, stats) {
       df[ex.c][g] = (df[ex.c][g] || 0) + 1;
     });
   });
-  const model = { n: seen.size };
+  const model = { n: seen.size, cand: {} };
   const logAlpha = Math.log(EXAM_HL_ALPHA);
+  // 長い言い回しに含まれていて、出てくる数も同じかそれ以下の短いものは除く（同じ言い回しを重ねて数えすぎない）
+  const dedupe = list => list.filter(x => !list.some(y => y !== x && y.g.length > x.g.length && y.k >= x.k && y.g.indexOf(x.g) >= 0))
+    .sort((a, b) => b.k - a.k || a.r - b.r || (a.g < b.g ? -1 : a.g > b.g ? 1 : 0));
+  // 確定した言い回し（表から消えたものは、いちばん珍しい扱い）
+  const rateOf = g => (Object.prototype.hasOwnProperty.call(stats.g, g) ? stats.g[g] : 1) / stats.n;
+  const okOf = c => Object.keys(okMap).filter(g => okMap[g] && okMap[g].c === c && !ign[g] && g)
+    .sort().map(g => ({ g: g, k: (df[c] && df[c][g]) || 0, r: rateOf(g), ok: true }));
   EXAM_HL_CLASSES.forEach(c => {
-    const cand = [];
+    const learned = [], cand = [];
     Object.keys(df[c]).forEach(g => {
       const k = df[c][g];
-      if (k < EXAM_HL_MIN_SUPPORT || ign[g]) return;
+      if (k < EXAM_HL_MIN_SUPPORT || ign[g] || okMap[g]) return;
+      // 読点（，、）をまたぐ言い回し（「て，そ」「など，」）は、文の切れ目にたまたま重なっただけの切れ端なので使わない（v34.8）
+      if (/[，、,]/.test(g)) return;
       if (EXAM_HL_CLASSES.some(o => o !== c && df[o][g])) return;
       const r = stats.g[g] / stats.n;
       if (!(r > 0) || r > EXAM_HL_MAX_RATE) return;
-      if (examHlLogBinomTail(total[c], k, r) > logAlpha) return;
-      cand.push({ g: g, k: k, r: r });
+      (examHlLogBinomTail(total[c], k, r) > logAlpha ? cand : learned).push({ g: g, k: k, r: r });
     });
-    // 長い言い回しに含まれていて、出てくる数も同じかそれ以下の短いものは除く（同じ言い回しを重ねて数えすぎない）
-    model[c] = cand.filter(x => !cand.some(y => y !== x && y.g.length > x.g.length && y.k >= x.k && y.g.indexOf(x.g) >= 0))
-      .sort((a, b) => b.k - a.k || a.r - b.r || (a.g < b.g ? -1 : a.g > b.g ? 1 : 0));
+    const auto = dedupe(learned);
+    model[c] = okOf(c).concat(auto);
+    // 候補：自動で使っている言い回しを含むもの・含まれるものは出さない（同じ言い回しの重ね出しになるため）
+    // 並びは、多くの文に共通する順→長い順（短い言い回しは偶然の重なりが多い）
+    model.cand[c] = dedupe(cand).filter(x => !model[c].some(y => y.g.indexOf(x.g) >= 0 || x.g.indexOf(y.g) >= 0))
+      .sort((a, b) => b.k - a.k || b.g.length - a.g.length || a.r - b.r || (a.g < b.g ? -1 : a.g > b.g ? 1 : 0)).slice(0, EXAM_HL_CAND_MAX);
   });
   return model;
 }
@@ -209,7 +239,8 @@ function examHlPredict(model, sentence) {
   let best = '', bestScore = 0, second = 0;
   EXAM_HL_CLASSES.forEach(c => {
     let score = 0;
-    (model[c] || []).forEach(x => { if (s.indexOf(x.g) >= 0) score += -Math.log(x.r); });
+    // 確定した言い回しは、それだけで色を決められる点にする
+    (model[c] || []).forEach(x => { if (s.indexOf(x.g) >= 0) score += x.ok ? Math.max(-Math.log(x.r), EXAM_HL_THRESHOLD) : -Math.log(x.r); });
     if (score > bestScore) { second = bestScore; bestScore = score; best = c; } else if (score > second) second = score;
   });
   if (!best || bestScore < EXAM_HL_THRESHOLD || bestScore < second * 2) return '';
@@ -268,18 +299,34 @@ function examHlLearnedHtml(st, map) {
   }
   const model = examHlCurrentModel();
   const count = model ? EXAM_HL_CLASSES.reduce((a, c) => a + (model[c] || []).length, 0) : 0;
-  html += '（' + count + '）</button>';
+  const nCand = model ? EXAM_HL_CLASSES.reduce((a, c) => a + ((model.cand && model.cand[c]) || []).length, 0) : 0;
+  html += '（' + count + '）' + (nCand > 0 ? '<span class="examHlCandBadge">候補 ' + nCand + '</span>' : '') + '</button>';
   if (!open) return html + '</div>';
+  const del = x => '<button type="button" class="examHlPhraseDel" data-act="hlIgnore" data-g="' + escapeHtml(x.g) + '" aria-label="この言い回しを使わない">✕</button>';
   if (count === 0) {
-    html += '<div class="examHlLearnedNote">まだありません。同じような言い回しの文を2〜3文（できれば別の年度・科目でも）直すと、その言い回しを学びます。</div>';
+    html += '<div class="examHlLearnedNote">まだありません。同じような言い回しの文を2〜3文（できれば別の年度・科目でも）直すと、その言い回しを学びます。'
+      + (nCand > 0 ? '下の候補から ✓ で選ぶと、すぐに使います。' : '') + '</div>';
   } else {
-    html += '<div class="examHlLearnedNote">✕ を押すと、その言い回しを学習に使わなくなります（数字は0、英字はＡにまとめて表示しています）。</div>';
+    html += '<div class="examHlLearnedNote">✕ を押すと、その言い回しを使わなくなります（数字は0、英字はＡにまとめて表示しています。✓ は自分で確定した言い回し）。</div>';
     EXAM_HL_CLASSES.forEach(c => {
       const list = (model && model[c]) || [];
       if (list.length === 0) return;
       html += '<div class="examHlLearnedRow"><span class="examHlLearnedKind examHlKind-' + c + '">' + EXAM_HL_LABELS[c] + '</span>'
-        + list.map(x => '<span class="examHlPhrase">' + escapeHtml(x.g) + '<span class="examHlPhraseN">' + x.k + '</span>'
-          + '<button type="button" class="examHlPhraseDel" data-act="hlIgnore" data-g="' + escapeHtml(x.g) + '" aria-label="この言い回しを学習に使わない">✕</button></span>').join('')
+        + list.map(x => '<span class="examHlPhrase' + (x.ok ? ' examHlPhraseOk' : '') + '">' + (x.ok ? '✓' : '') + escapeHtml(x.g)
+          + (x.k ? '<span class="examHlPhraseN">' + x.k + '</span>' : '') + del(x) + '</span>').join('')
+        + '</div>';
+    });
+  }
+  // 候補（v34.8〜）：同じ色に直した2文以上に共通するが、それだけでは偶然かもしれない言い回し
+  if (nCand > 0) {
+    html += '<div class="examHlCandHead">候補（同じ色に直した文に共通する言い回し。✓ を押すと、その言い回しのある文をその色にします）</div>';
+    EXAM_HL_CLASSES.forEach(c => {
+      const list = (model.cand && model.cand[c]) || [];
+      if (list.length === 0) return;
+      html += '<div class="examHlLearnedRow"><span class="examHlLearnedKind examHlKind-' + c + '">' + EXAM_HL_LABELS[c] + '</span>'
+        + list.map(x => '<span class="examHlPhrase examHlPhraseCand">' + escapeHtml(x.g) + '<span class="examHlPhraseN">' + x.k + '</span>'
+          + '<button type="button" class="examHlPhraseOkBtn" data-act="hlOk" data-g="' + escapeHtml(x.g) + '" data-c="' + c + '" aria-label="この言い回しを' + EXAM_HL_LABELS[c] + 'として使う">✓</button>'
+          + del(x) + '</span>').join('')
         + '</div>';
     });
   }
@@ -304,6 +351,11 @@ function examHlHandleAction(el) {
   if (act === 'hlLearnList') { st.hlLearnOpen = !st.hlLearnOpen; renderExamDocs(); return; }
   if (act === 'hlIgnore') {
     saveExamHlFix(examHlSetIgnore(loadExamHlFix(), el.dataset.g, true));
+    renderExamDocs();
+    return;
+  }
+  if (act === 'hlOk') {
+    saveExamHlFix(examHlSetOk(loadExamHlFix(), el.dataset.g, el.dataset.c));
     renderExamDocs();
     return;
   }

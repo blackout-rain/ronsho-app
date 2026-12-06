@@ -1274,12 +1274,14 @@ console.log('\n■ 採点実感の色分けの手直しと学習（v34.7）');
   const set = hl('examHlSetFix');
   const m0 = { d: {}, ign: {} };
   const m1 = J(set(m0, '新司法試験|7|民法', '　結論だけの答案であった。', 'bad', 100));
-  eq('文そのもの（前後の空白を除く）と色・時刻で覚える', m1, { d: { '新司法試験|7|民法': { '結論だけの答案であった。': { c: 'bad', at: 100 } } }, ign: {} });
+  // v34.8 で、候補から確定した言い回し（ok）を足したので、保存の形に ok: {} が入る
+  eq('文そのもの（前後の空白を除く）と色・時刻で覚える', m1, { d: { '新司法試験|7|民法': { '結論だけの答案であった。': { c: 'bad', at: 100 } } }, ign: {}, ok: {} });
   eq('元の値は変えない', J(m0), { d: {}, ign: {} });
-  eq('自動に戻すと消え、空になった資料も消える', J(set(m1, '新司法試験|7|民法', '結論だけの答案であった。', null)), { d: {}, ign: {} });
+  eq('自動に戻すと消え、空になった資料も消える', J(set(m1, '新司法試験|7|民法', '結論だけの答案であった。', null)), { d: {}, ign: {}, ok: {} });
+  eq('v34.7 の保存（ok が無い）も読める', J(set({ d: {}, ign: { 'あいう': 1 } }, 'x', '文。', 'good', 2)), { d: { x: { '文。': { c: 'good', at: 2 } } }, ign: { 'あいう': 1 }, ok: {} });
   eq('知らない色は自動に戻すのと同じ', J(set(m1, '新司法試験|7|民法', '結論だけの答案であった。', 'red')).d, {});
   hl('localStorage.setItem("ronshoExamHlFixV1", "[壊れた")');
-  eq('壊れた値でも空として読む', J(hl('loadExamHlFix()')), { d: {}, ign: {} });
+  eq('壊れた値でも空として読む', J(hl('loadExamHlFix()')), { d: {}, ign: {}, ok: {} });
   // 文の色の決め方：手で直した文 ＞ 学んだ言い回し ＞ 自動
   const kind = hl('examDocsSentenceKind');
   const fixes = { '検討が不十分な答案が多かった。': { c: 'none', at: 1 }, '結論だけの答案であった。': { c: 'bad', at: 1 }, 'よく書けていた答案もあった。': { c: 'bad', at: 1 } };
@@ -1353,6 +1355,32 @@ console.log('\n■ 採点実感の色分けの手直しと学習（v34.7）');
   dup = set(dup, '新司法試験|2|民法', picks[0].t, 'bad', 1);
   eq('同じ文を2か所で直しても、1文として数える（それだけでは学ばない）', J(learn(dup, stats)).bad, []);
   eq('言い回しの表が無ければ学ばない', learn(fm, null), null);
+
+  // 候補と確定（v34.8）：種類のちがう文を2文ずつ直しても自動では学ばないので、共通する言い回しを候補に出し、✓ で確定したものを使う
+  let mix = { d: {}, ign: {}, ok: {} };
+  const mixPicked = new Set();
+  [['にとどまった', 'bad'], ['少なかった。', 'bad'], ['検討が不十分', 'bad'], ['説得的に論じ', 'good']].forEach(([ph, c]) => {
+    let n = 0;
+    docs.forEach(d => { if (n >= 2) return; const t = d.sents.find(s => s.indexOf(ph) >= 0 && !mixPicked.has(s.trim())); if (t) { mixPicked.add(t.trim()); mix = set(mix, d.key, t, c, 1); n++; } });
+  });
+  const mm = learn(mix, stats);
+  check('共通する言い回しを候補に出す（にとどまった）', mm.cand.bad.some(x => x.g === 'にとどまった'), JSON.stringify(J(mm.cand)));
+  check('候補は色ごとに12まで・どれも2文以上に共通', ['good', 'bad', 'none'].every(c => mm.cand[c].length <= 12 && mm.cand[c].every(x => x.k >= 2)));
+  check('候補は、自動で使っている言い回しと重ならない', ['good', 'bad', 'none'].every(c => mm.cand[c].every(x => !mm[c].some(y => y.g.indexOf(x.g) >= 0 || x.g.indexOf(y.g) >= 0))));
+  const ok1 = hl('examHlSetOk')(mix, 'にとどまった', 'bad', 9);
+  eq('✓ で確定すると ok に色と時刻を残す', J(ok1.ok), { 'にとどまった': { c: 'bad', at: 9 } });
+  const om = learn(ok1, stats);
+  check('確定した言い回しは使う一覧に入り、候補から消える', om.bad.some(x => x.g === 'にとどまった' && x.ok) && !om.cand.bad.some(x => x.g === 'にとどまった'));
+  const hitOk = others.filter(s => !mixPicked.has(s.trim()) && hl('examHlNorm')(s).indexOf('にとどまった') >= 0);
+  const hitOkBad = hitOk.filter(s => predict(om, s) === 'bad').length;
+  check('確定した言い回しは、それだけで文の色を決める（ほぼすべて注意点に）', hitOkBad >= hitOk.length * 0.9, hitOkBad + '/' + hitOk.length);
+  const strayOk = others.filter(s => !mixPicked.has(s.trim()) && hl('examHlNorm')(s).indexOf('にとどまった') < 0 && predict(om, s) && predict(om, s) !== (hl('examDocsClassifySentence')(s) || 'none')).length;
+  check('確定しても、その言い回しの無い文はほとんど変わらない（全体の0.5%以下）', strayOk <= allSents.length * 0.005, strayOk + '/' + allSents.length);
+  const ign1 = hl('examHlSetIgnore')(ok1, 'にとどまった', true, 10);
+  check('✕ を押すと確定も取り消し、使わない', !ign1.ok['にとどまった'] && !learn(ign1, stats).bad.some(x => x.g === 'にとどまった') && !learn(ign1, stats).cand.bad.some(x => x.g === 'にとどまった'));
+  check('外した言い回しを ✓ で確定し直すと、外した印は消える', !hl('examHlSetOk')(ign1, 'にとどまった', 'bad', 11).ign['にとどまった']);
+  eq('確定をやめる', J(hl('examHlSetOk')(ok1, 'にとどまった', null).ok), {});
+  check('読点をまたぐ切れ端（「て，そ」「など，」）は、使う言い回しにも候補にも入れない', ['good', 'bad', 'none'].every(c => mm[c].concat(mm.cand[c]).every(x => !/[，、,]/.test(x.g))));
   // 言い回しの表は最新か
   const rebuiltHl = require(path.join(ROOT, 'tools', 'exam-fetch', 'build-refs.js')).buildHlStats();
   eq('data/exam/hl-stats.json は最新（資料を作り直したら node tools/exam-fetch/build-refs.js）', JSON.stringify(stats) === JSON.stringify(rebuiltHl), true);
@@ -1366,6 +1394,11 @@ console.log('\n■ 採点実感の色分けの手直しと学習（v34.7）');
   hl('examDocsState.hlEdit = true; examDocsState.hlLearnOpen = true; examHlStatsData = ' + JSON.stringify({ n: stats.n, g: stats.g }) + ';');
   hl('saveExamHlFix')(fm);
   const toolsOn = tools(hl('examDocsState'));
+  hl('saveExamHlFix')(mix);
+  const toolsMix = tools(hl('examDocsState'));
+  check('候補の数を見出しに出し、候補に ✓（色つき）と ✕ を出す', /候補 \d+/.test(toolsMix) && /data-act="hlOk" data-g="にとどまった" data-c="bad"/.test(toolsMix) && /examHlPhraseCand/.test(toolsMix), toolsMix);
+  check('「✓」の操作を exam-docs.js から exam-hl.js に渡す', /hl\(Edit\|LearnList\|Ignore\|Unignore\|Ok\)/.test(read('js/exam-docs.js')));
+  hl('saveExamHlFix')(fm);
   check('直している最中は説明・直した数・学んだ言い回し（✕つき）を出す', /examHlEditPanel/.test(toolsOn) && /この資料 0件・全部で 3件/.test(toolsOn) && /data-act="hlIgnore" data-g="[^"]*とどまった/.test(toolsOn), toolsOn);
   const ctxNow = J(hl('examHlContext("新司法試験", 7, "民法", true)'));
   check('今の手直しと学んだ結果で ctx を作る', ctxNow.edit === true && ctxNow.model && ctxNow.model.bad.length > 0);
