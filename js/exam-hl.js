@@ -6,8 +6,10 @@
 // を受け持つ。決まる順は「手で直した文 ＞ 学んだ言い回し ＞ 自動」。
 //
 // 保存：ronshoExamHlFixV1（他の端末にも同期・手動バックアップの対象）
-//   形：{ d: { "新司法試験|7|民法": { "<文>": { c: 'good'|'bad'|'none', at: 直した時刻 } } }, ign: { "<言い回し>": 外した時刻 } }
+//   形：{ d: { "新司法試験|7|民法": { "<文>": { c: 'good'|'bad'|'none', at: 直した時刻, parts: [{ s, e, c }] } } }, ign: { "<言い回し>": 外した時刻 } }
 //   文は位置ではなく文そのもので覚える（資料を作り直して段落がずれても効くように）。
+//   parts（v34.8〜）は文の一部だけ直したところ。s, e は「前後の空白を除いた文」の中の字の位置（e の字は含まない）、
+//   c は 'good'|'bad'|'none' か 'auto'（文全体を直した色を、ここだけ外して学習・自動に戻す）。文全体の c は無いこともある。
 //   ign は「学んだ言い回し」の一覧で ✕ を押して、学習に使わないことにした言い回し。
 //
 // 学び方（言い回しの傾向）：直した文の3〜6字のつながりのうち、
@@ -120,6 +122,59 @@ function examHlSetFix(map, docKey, sentence, c, now) {
   if (Object.keys(doc).length > 0) out.d[docKey] = doc; else delete out.d[docKey];
   return out;
 }
+// 文の一部 [s, e)（前後の空白を除いた文の中の位置）の色を c にした新しい map を返す（c が null なら、そこを自動に戻す）。
+// 文のほぼ全体（終わりの「。」は無くてもよい）なら、文全体を直す（examHlSetFix）のと同じにする
+const EXAM_HL_PART_CLASSES = ['good', 'bad', 'none', 'auto'];
+function examHlPartValid(x) {
+  return !!x && typeof x === 'object' && Number.isInteger(x.s) && Number.isInteger(x.e) && x.s >= 0 && x.e > x.s && EXAM_HL_PART_CLASSES.includes(x.c);
+}
+function examHlCoversSentence(key, s, e) {
+  const k = String(key || '');
+  return s <= 0 && e >= k.length - (/。$/.test(k) ? 1 : 0);
+}
+function examHlSetPart(map, docKey, sentence, s, e, c, now) {
+  const src = map && typeof map === 'object' ? map : {};
+  const key = examHlSentKey(sentence);
+  const color = EXAM_HL_CLASSES.includes(c) ? c : null;
+  if (!key) return { d: Object.assign({}, src.d || {}), ign: Object.assign({}, src.ign || {}) };
+  s = Math.max(0, Math.min(key.length, Number(s) | 0));
+  e = Math.max(0, Math.min(key.length, Number(e) | 0));
+  while (s < e && /[\s　]/.test(key[s])) s++;
+  while (e > s && /[\s　]/.test(key[e - 1])) e--;
+  if (e <= s) return { d: Object.assign({}, src.d || {}), ign: Object.assign({}, src.ign || {}) };
+  if (examHlCoversSentence(key, s, e)) return examHlSetFix(map, docKey, key, color, now);
+  const out = { d: Object.assign({}, src.d || {}), ign: Object.assign({}, src.ign || {}) };
+  const doc = Object.assign({}, out.d[docKey] || {});
+  const rec = examHlFixValid(doc[key]) ? doc[key] : {};
+  const whole = EXAM_HL_CLASSES.includes(rec.c) ? rec.c : '';
+  const here = [];
+  (Array.isArray(rec.parts) ? rec.parts : []).filter(examHlPartValid).forEach(x => {
+    if (x.e <= s || x.s >= e) { here.push({ s: x.s, e: x.e, c: x.c }); return; }
+    if (x.s < s) here.push({ s: x.s, e: s, c: x.c });
+    if (x.e > e) here.push({ s: e, e: x.e, c: x.c });
+  });
+  // 自動に戻す：文全体を直していれば、ここだけ 'auto'（学習・自動の色）にする。直していなければ、直したところを消すだけ
+  const nc = color || (whole ? 'auto' : '');
+  if (nc) here.push({ s: s, e: e, c: nc });
+  here.sort((x, y) => x.s - y.s || x.e - y.e);
+  const merged = [];
+  here.forEach(x => {
+    const last = merged[merged.length - 1];
+    if (last && last.c === x.c && x.s <= last.e) last.e = Math.max(last.e, x.e);
+    else merged.push({ s: x.s, e: x.e, c: x.c });
+  });
+  // 文全体と同じ色のところ・文全体を直していないのに 'auto' のところは、書いておく意味が無いので除く
+  const parts = merged.filter(x => x.c !== whole && !(x.c === 'auto' && !whole));
+  if (!whole && parts.length === 0) delete doc[key];
+  else {
+    const r = { at: now || Date.now() };
+    if (whole) r.c = whole;
+    if (parts.length > 0) r.parts = parts;
+    doc[key] = r;
+  }
+  if (Object.keys(doc).length > 0) out.d[docKey] = doc; else delete out.d[docKey];
+  return out;
+}
 // 学んだ言い回しを使わないことにする（on=false で戻す。phrase が null なら全部戻す）
 function examHlSetIgnore(map, phrase, on, now) {
   const src = map && typeof map === 'object' ? map : {};
@@ -128,7 +183,7 @@ function examHlSetIgnore(map, phrase, on, now) {
   if (on) out.ign[phrase] = now || Date.now(); else delete out.ign[phrase];
   return out;
 }
-// 直した文の一覧（学習に使う）：[{ t: 文, c, doc }]
+// 直した文の一覧（学習に使う）：[{ t: 文, c, doc }]。文の一部だけ直したところ（v34.8〜）も、その部分の文を1つとして入れる
 function examHlFixExamples(map) {
   const out = [];
   const d = (map && map.d) || {};
@@ -137,14 +192,76 @@ function examHlFixExamples(map) {
     if (!examHlFixValid(doc)) return;
     Object.keys(doc).forEach(t => {
       const rec = doc[t];
-      if (rec && EXAM_HL_CLASSES.includes(rec.c)) out.push({ t: t, c: rec.c, doc: docKey });
+      if (!rec || typeof rec !== 'object') return;
+      if (EXAM_HL_CLASSES.includes(rec.c)) out.push({ t: t, c: rec.c, doc: docKey });
+      (Array.isArray(rec.parts) ? rec.parts : []).forEach(x => {
+        if (!examHlPartValid(x) || !EXAM_HL_CLASSES.includes(x.c)) return;
+        const part = t.slice(x.s, x.e);
+        if (examHlNorm(part).length >= EXAM_HL_NMIN) out.push({ t: part, c: x.c, doc: docKey, part: true });
+      });
     });
   });
   return out;
 }
+// 直した文の数（文の一部だけ直したものも1文と数える）。docKey が無ければ全部
 function examHlFixCount(map, docKey) {
-  const doc = map && map.d && map.d[docKey];
-  return examHlFixValid(doc) ? Object.keys(doc).length : 0;
+  const d = (map && map.d) || {};
+  const keys = docKey == null ? Object.keys(d) : [docKey];
+  return keys.reduce((n, k) => n + (examHlFixValid(d[k]) ? Object.keys(d[k]).length : 0), 0);
+}
+// 読点（、，）で区切ったときの、位置 off を含む区切り [s, e)（文 key の中の位置。区切りの頭の空白は除く）
+function examHlClauseRange(key, off) {
+  const k = String(key || '');
+  const re = /[^、，]*[、，]|[^、，]+$/g;
+  let m, last = null;
+  while ((m = re.exec(k)) !== null) {
+    if (m[0] === '') break;
+    let a = m.index;
+    const b = m.index + m[0].length;
+    while (a < b && /[\s　]/.test(k[a])) a++;
+    last = { s: a, e: b };
+    if (off < b) return last;
+  }
+  return last || { s: 0, e: k.length };
+}
+// 段落 text の位置 off を押したときに選ぶところ（段落の中の位置）。unit：'clause'＝読点まで、'sent'＝文全体
+function examHlTapRange(text, off, unit) {
+  const t = String(text || '');
+  let a = 0;
+  const sents = examDocsSplitSentences(t);
+  for (let i = 0; i < sents.length; i++) {
+    const sent = sents[i];
+    const b = a + sent.length;
+    if (off < b || i === sents.length - 1) {
+      const key = examHlSentKey(sent);
+      if (!key) return null;
+      const ks = a + sent.indexOf(key);
+      const r = unit === 'sent' ? { s: 0, e: key.length } : examHlClauseRange(key, Math.max(0, Math.min(key.length - 1, off - ks)));
+      const sentence = { s: ks, e: ks + key.length };
+      return { s: ks + r.s, e: ks + r.e, sentence: sentence, clause: examHlClauseRange(key, 0).e < key.length };
+    }
+    a = b;
+  }
+  return null;
+}
+// 段落ごとの範囲 [{ p, s, e }] を、文ごとの直すところ [{ p, sentence: 文, s, e: 文（前後の空白を除く）の中の位置 }] にする。見出しは除く
+function examHlPiecesFromRanges(paras, ranges) {
+  const out = [];
+  (ranges || []).forEach(r => {
+    const text = paras && typeof paras[r.p] === 'string' ? paras[r.p] : null;
+    if (text == null || examDocsIsHeading(text)) return;
+    let a = 0;
+    examDocsSplitSentences(text).forEach(sent => {
+      const key = examHlSentKey(sent);
+      const ks = a + (key ? sent.indexOf(key) : 0);
+      a += sent.length;
+      if (!key) return;
+      const s = Math.max(r.s, ks), e = Math.min(r.e, ks + key.length);
+      if (e <= s || !key.slice(s - ks, e - ks).trim()) return;
+      out.push({ p: r.p, sentence: key, s: s - ks, e: e - ks });
+    });
+  });
+  return out;
 }
 
 // --- 学習 ---
@@ -246,9 +363,9 @@ function examHlToolsHtml(st) {
   if (!edit) return html;
   const map = loadExamHlFix();
   const here = examHlFixCount(map, examHlDocKey(st.examType, st.year, st.subject));
-  const all = examHlFixExamples(map).length;
+  const all = examHlFixCount(map);
   html += '<div class="examHlEditPanel">'
-    + '<div class="examHlEditHint">文を押すと、良い例・注意点・色なしに直せます。直した文から言い回しを学び、ほかの文（ほかの年度・科目の採点実感も）の色分けに使います。'
+    + '<div class="examHlEditHint">文を押すと読点（、）までの区切りを、なぞると選んだところ（文の一部・いくつかの文）を、良い例・注意点・色なしに直せます（下の帯の「文全体」で文ごとにも）。直した文から言い回しを学び、ほかの文（ほかの年度・科目の採点実感も）の色分けに使います。'
     + '<br>下線：<span class="examHlLegend examHlFix">手で直した</span> <span class="examHlLegend examHlLearn">学んだ言い回しで決めた</span>'
     + '（直した文：この資料 ' + here + '件・全部で ' + all + '件）</div>';
   html += examHlLearnedHtml(st, map);
@@ -313,11 +430,20 @@ function examHlHandleAction(el) {
   }
 }
 
-// 手直しの最中に文を押したとき（exam-docs.js の click から）。扱ったら true
-const examHlUi = { picked: null };
+// 手直しの最中に文を押したとき（exam-docs.js の click から）。扱ったら true。
+// 押したところの読点（、）までの区切り（帯の「文全体」で文全体）を選び、画面の下の帯で直す（v34.8〜）
+const examHlUi = { picked: null, progSel: '', progSelAt: 0 };
+function examHlUnitOf() {
+  const v = typeof loadExamDocsView === 'function' ? loadExamDocsView() : {};
+  return v && v.hlUnit === 'sent' ? 'sent' : 'clause';
+}
+// 色分けを直している最中か（色分けを消していれば、直さない）
+function examHlEditing() {
+  return !!examDocsState.hlEdit && (typeof loadExamDocsView !== 'function' || loadExamDocsView().hl !== false);
+}
 function examHlHandleBodyClick(e) {
   const st = examDocsState;
-  if (!st.hlEdit) return false;
+  if (!examHlEditing()) return false;
   const t = e.target;
   if (!t || !t.closest) return false;
   const body = t.closest('.examDocBody');
@@ -325,25 +451,88 @@ function examHlHandleBodyClick(e) {
   if (!panel || panel.dataset.kind !== 'jikkan') return false;
   // 判例の下線・条文リンク・ボタンは、そちらを優先する
   if (t.closest('.lawRef, [data-act], a, button, input, select')) return false;
+  // なぞって選んでいる最中は、選んだところで直す（examHlTakeSelection）。押して選んだ区切りがまだ残っているだけなら、続けて押せる
   const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null;
-  if (sel && !sel.isCollapsed && String(sel).trim()) return false;
-  const sEl = t.closest('[data-si]');
+  if (sel && !sel.isCollapsed && String(sel).trim() && String(sel) !== examHlUi.progSel) return false;
   const pEl = t.closest('p[data-pi]');
-  if (!sEl || !pEl) return false;
+  if (!pEl) return false;
   const paras = st.docParas && st.docParas.jikkan;
-  const pi = Number(pEl.dataset.pi), si = Number(sEl.dataset.si);
+  const pi = Number(pEl.dataset.pi);
   const text = paras && typeof paras[pi] === 'string' ? paras[pi] : null;
-  const sentence = text != null ? examDocsSplitSentences(text)[si] : null;
-  if (!examHlSentKey(sentence)) return false;
-  examHlUnpick();
-  if (sEl.classList) sEl.classList.add('examHlPicked');
-  examHlUi.picked = { el: sEl, sentence: sentence, docKey: examHlDocKey(st.examType, st.year, st.subject) };
+  if (text == null || examDocsIsHeading(text)) return false;
+  let off = typeof examMarksCaretOffset === 'function' ? examMarksCaretOffset(pEl, e.clientX, e.clientY) : null;
+  if (off == null) {
+    // 押した位置の字が分からないときは、押した文の頭
+    const sEl = t.closest('[data-si]');
+    if (!sEl) return false;
+    const si = Number(sEl.dataset.si);
+    off = examDocsSplitSentences(text).slice(0, si).reduce((n, x) => n + x.length, 0);
+  }
+  return examHlPickTap(pEl, pi, text, off, examHlUnitOf());
+}
+function examHlPickTap(pEl, pi, text, off, unit) {
+  const st = examDocsState;
+  const r = examHlTapRange(text, off, unit);
+  if (!r) return false;
+  const ranges = [{ p: pi, s: r.s, e: r.e }];
+  examHlUi.picked = {
+    docKey: examHlDocKey(st.examType, st.year, st.subject),
+    ranges: ranges,
+    pieces: examHlPiecesFromRanges(st.docParas.jikkan, ranges),
+    tap: { p: pi, off: off, unit: unit, clause: r.clause }
+  };
+  if (!examHlUi.picked.pieces.length) { examHlUi.picked = null; return false; }
+  examHlSelectDom(pEl, r.s, r.e);
   examHlShowBar();
   return true;
 }
-function examHlUnpick() {
-  const p = examHlUi.picked;
-  if (p && p.el && p.el.classList) p.el.classList.remove('examHlPicked');
+// 選んだところを画面でも見えるように、ブラウザの「選択」にする（iPad でもつまみで広げ・縮められる）
+function examHlDomPoint(pEl, off) {
+  if (typeof document === 'undefined' || !document.createTreeWalker) return null;
+  const walker = document.createTreeWalker(pEl, 4 /* NodeFilter.SHOW_TEXT */, null);
+  let n, acc = 0, last = null;
+  while ((n = walker.nextNode())) {
+    // 判例の印（百選○・⚖️）は資料の文ではないので数えない（exam-marks.js の examMarksTextOffset と同じ）
+    if (n.parentElement && n.parentElement.closest && n.parentElement.closest('.examCaseBadge')) continue;
+    const len = n.nodeValue.length;
+    if (off < acc + len) return { node: n, off: off - acc };
+    acc += len;
+    last = n;
+  }
+  return last ? { node: last, off: last.nodeValue.length } : null;
+}
+function examHlSelectDom(pEl, s, e) {
+  try {
+    const a = examHlDomPoint(pEl, s), b = examHlDomPoint(pEl, e);
+    if (!a || !b) return;
+    const range = document.createRange();
+    range.setStart(a.node, a.off);
+    range.setEnd(b.node, b.off);
+    const sel = window.getSelection();
+    examHlUi.progSelAt = Date.now();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    examHlUi.progSel = String(sel);
+  } catch (err) { examHlUi.progSel = ''; }
+}
+function examHlClearSelection() {
+  examHlUi.progSel = '';
+  try { const sel = window.getSelection && window.getSelection(); if (sel && sel.removeAllRanges) sel.removeAllRanges(); } catch (e) {}
+}
+// なぞって選んだとき（exam-marks.js の selectionchange から。r は examMarksSelectionRanges の値）。
+// 色分けを直している最中の採点実感なら、マーカーの帯の代わりにこちらの帯を出して true
+function examHlTakeSelection(r) {
+  const st = examDocsState;
+  if (!examHlEditing() || !r || r.kind !== 'jikkan') return false;
+  const cur = examHlUi.picked;
+  // 押して選んだ区切りを「選択」にしたときの知らせ。区切りのまま（読点・文全体の切り替えを残す）
+  if (cur && (Date.now() - examHlUi.progSelAt < 600 || JSON.stringify(cur.ranges) === JSON.stringify(r.ranges))) return true;
+  const pieces = examHlPiecesFromRanges(st.docParas && st.docParas.jikkan, r.ranges);
+  if (typeof examMarksHideBar === 'function') examMarksHideBar();
+  if (!pieces.length) return true;
+  examHlUi.picked = { docKey: examHlDocKey(st.examType, st.year, st.subject), ranges: r.ranges, pieces: pieces, tap: null };
+  examHlShowBar();
+  return true;
 }
 function examHlBarEl() {
   let bar = document.getElementById('examHlFixBar');
@@ -352,6 +541,8 @@ function examHlBarEl() {
     bar.id = 'examHlFixBar';
     bar.className = 'examMarkBar examHlFixBar';
     bar.setAttribute('role', 'toolbar');
+    // ボタンを押しても選んだところが消えないように（パソコン）
+    bar.addEventListener('mousedown', (e) => { if (e.target && e.target.closest && e.target.closest('button')) e.preventDefault(); });
     bar.addEventListener('click', (e) => {
       const btn = e.target && e.target.closest ? e.target.closest('[data-hl]') : null;
       if (btn) examHlBarAction(btn.dataset.hl);
@@ -360,33 +551,76 @@ function examHlBarEl() {
   }
   return bar;
 }
+// 選んだところの今の色（どこも同じなら { c, how }、まちまちなら null）
+function examHlPickedNow(p) {
+  const st = examDocsState;
+  const ctx = examHlContext(st.examType, st.year, st.subject, true);
+  let now = undefined;
+  p.pieces.forEach(pc => {
+    examDocsSentencePieces(pc.sentence, ctx).forEach(x => {
+      if (x.b <= pc.s || x.a >= pc.e || !pc.sentence.slice(Math.max(x.a, pc.s), Math.min(x.b, pc.e)).trim()) return;
+      const v = { c: x.k.c, how: x.k.src === 'fix' ? '手で直した' : x.k.src === 'learn' ? '学習' : '自動' };
+      if (now === undefined) now = v;
+      else if (now && (now.c !== v.c || now.how !== v.how)) now = null;
+    });
+  });
+  return now || null;
+}
+function examHlSnippet(t, max) {
+  const s = String(t || '').replace(/\s+/g, ' ').trim();
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
 function examHlShowBar() {
   const bar = examHlBarEl();
   const p = examHlUi.picked;
   if (!bar || !p) return;
-  const st = examDocsState;
-  const k = examDocsSentenceKind(p.sentence, examHlContext(st.examType, st.year, st.subject, true));
-  const fixed = k.src === 'fix';
-  const now = k.c ? EXAM_HL_LABELS[k.c] : '色なし';
-  const how = fixed ? '手で直した' : k.src === 'learn' ? '学習' : '自動';
-  bar.innerHTML = '<span class="examMarkBarLabel">✏️<span class="examMarkBarText"> この文（今：' + now + '・' + how + '）</span></span>'
-    + [['good', 'examHlGood'], ['bad', 'examHlBad'], ['none', '']].map(([c, cls]) =>
-      '<button type="button" class="examMarkBarBtn examHlBarBtn ' + cls + (fixed && k.fix === c ? ' active' : '') + '" data-hl="' + c + '">' + EXAM_HL_LABELS[c] + '</button>').join('')
-    + (fixed ? '<button type="button" class="examMarkBarBtn examMarkBarErase" data-hl="auto">自動に戻す</button>' : '')
+  const map = loadExamHlFix();
+  const doc = map.d[p.docKey] || {};
+  const anyFix = p.pieces.some(pc => Object.prototype.hasOwnProperty.call(doc, pc.sentence));
+  const now = examHlPickedNow(p);
+  const text = p.pieces.map(pc => pc.sentence.slice(pc.s, pc.e)).join('');
+  const sents = new Set(p.pieces.map(pc => pc.p + '|' + pc.sentence)).size;
+  const what = sents > 1 ? sents + '文' : '「' + examHlSnippet(text, 16) + '」';
+  const nowLabel = now ? (now.c ? EXAM_HL_LABELS[now.c] : '色なし') + '・' + now.how : 'いろいろ';
+  let html = '<span class="examMarkBarLabel">✏️<span class="examMarkBarText"> ' + escapeHtml(what) + '（今：' + nowLabel + '）</span></span>';
+  // 押して選んだときは、読点（、）までと文全体を切り替えられる（文に読点が無ければ出さない）
+  if (p.tap && p.tap.clause) {
+    html += '<span class="examHlUnit">' + [['clause', '、まで'], ['sent', '文全体']].map(([u, label]) =>
+      '<button type="button" class="examHlUnitBtn' + (p.tap.unit === u ? ' active' : '') + '" data-hl="unit-' + u + '" aria-pressed="' + (p.tap.unit === u) + '">' + label + '</button>').join('') + '</span>';
+  }
+  html += [['good', 'examHlGood'], ['bad', 'examHlBad'], ['none', '']].map(([c, cls]) =>
+    '<button type="button" class="examMarkBarBtn examHlBarBtn ' + cls + (now && now.how === '手で直した' && now.c === (c === 'none' ? '' : c) ? ' active' : '') + '" data-hl="' + c + '">' + EXAM_HL_LABELS[c] + '</button>').join('')
+    + (anyFix ? '<button type="button" class="examMarkBarBtn examMarkBarErase" data-hl="auto">自動に戻す</button>' : '')
     + '<button type="button" class="examMarkBarClose" data-hl="close" aria-label="閉じる">✕</button>';
+  bar.innerHTML = html;
   bar.classList.add('show');
 }
 function examHlHideBar() {
-  examHlUnpick();
   examHlUi.picked = null;
   const bar = typeof document !== 'undefined' && document.getElementById ? document.getElementById('examHlFixBar') : null;
   if (bar && bar.classList) bar.classList.remove('show');
 }
+// 選んだところ（pieces）を色 c（null なら自動に戻す）にした新しい map
+function examHlApplyPieces(map, docKey, pieces, c, now) {
+  let m = map;
+  (pieces || []).forEach(pc => { m = examHlSetPart(m, docKey, pc.sentence, pc.s, pc.e, c, now); });
+  return m;
+}
 function examHlBarAction(what) {
   const p = examHlUi.picked;
-  if (what === 'close' || !p) { examHlHideBar(); return; }
+  if (what === 'close' || !p) { examHlClearSelection(); examHlHideBar(); return; }
+  if (what === 'unit-clause' || what === 'unit-sent') {
+    const unit = what === 'unit-sent' ? 'sent' : 'clause';
+    if (typeof loadExamDocsView === 'function') { const v = loadExamDocsView(); v.hlUnit = unit; saveExamDocsView(v); }
+    const st = examDocsState;
+    const pEl = document.querySelector('.examDocPanel[data-kind="jikkan"] p[data-pi="' + p.tap.p + '"]');
+    const text = st.docParas && st.docParas.jikkan ? st.docParas.jikkan[p.tap.p] : null;
+    if (pEl && typeof text === 'string') examHlPickTap(pEl, p.tap.p, text, p.tap.off, unit);
+    return;
+  }
   if (what !== 'auto' && !EXAM_HL_CLASSES.includes(what)) return;
-  saveExamHlFix(examHlSetFix(loadExamHlFix(), p.docKey, p.sentence, what === 'auto' ? null : what));
+  saveExamHlFix(examHlApplyPieces(loadExamHlFix(), p.docKey, p.pieces, what === 'auto' ? null : what));
+  examHlClearSelection();
   examHlHideBar();
   renderExamDocs();
 }
