@@ -1555,7 +1555,11 @@ console.log('\n■ 過去問ログ：短い書き方・予・復習の欄・削�
   // 予・復習を選ぶ
   const k = moved[2].key;
   eq('予・復習を選べる', [pe('setPastExamLogPrep')(k, '復習', 900), pe('loadPastExamLogs()')[2].prep, pe('loadPastExamLogs()')[2].at], [true, '復習', 900]);
-  eq('同じものをもう一度押すと外す', [pe('setPastExamLogPrep')(k, '復習', 901), pe('loadPastExamLogs()')[2].prep], [true, undefined]);
+  // v34.11：表はプルダウン。同じ値を選び直しても外さない（外すのは「—」＝''）
+  eq('同じものを選び直しても変えない', [pe('setPastExamLogPrep')(k, '復習', 901), pe('loadPastExamLogs()')[2].prep, pe('loadPastExamLogs()')[2].at], [false, '復習', 900]);
+  eq('ほかの値に替えられる', [pe('setPastExamLogPrep')(k, '予復習', 902), pe('loadPastExamLogs()')[2].prep], [true, '予復習']);
+  eq('「—」（空）を選ぶと外す', [pe('setPastExamLogPrep')(k, '', 903), pe('loadPastExamLogs()')[2].prep, pe('loadPastExamLogs()')[2].at], [true, undefined, 903]);
+  eq('外したものをもう一度外しても変えない', pe('setPastExamLogPrep')(k, '', 904), false);
   eq('知らない値・無いログでは何もしない', [pe('setPastExamLogPrep')('無い', '予習', 1), pe('setPastExamLogPrep')(k, 'x', 1)], [false, false]);
   // 記録フォーム・マスのクリック
   pe('upsertPastExamLogEntry("予備試験", "刑事訴訟法", "令和7年", 2, "2026-12-05", "予習")');
@@ -1566,12 +1570,16 @@ console.log('\n■ 過去問ログ：短い書き方・予・復習の欄・削�
   // 表の1行
   const row = pe('pastLogRowHtml')(Object.assign({}, added, { memo: 'メモ' }));
   check('表には短く書き、元の書き方は title に出す', /title="予備試験">予</.test(row) && /title="刑事訴訟法">刑訴法</.test(row) && /title="令和7年">R7</.test(row) && /title="2回目">②</.test(row), row);
-  check('予習・復習・予復習のボタンを並べ、選んだものを active にする', /class="pastPrepBtn active"[^>]*data-prep="予習"/.test(row) && /data-prep="復習"/.test(row) && /data-prep="予復習"/.test(row), row);
+  // v34.11：ボタンをやめてプルダウンにした（ユーザーの指定）
+  check('予・復習はプルダウン（—・予習・復習・予復習）で、選んだものを selected にする', /<select class="pastPrepSelect chosen" data-key="[^"]+"[^>]*><option value="">—<\/option><option value="予習" selected>予習<\/option><option value="復習">復習<\/option><option value="予復習">予復習<\/option><\/select>/.test(row) && !/pastPrepBtn/.test(row), row);
+  const rowNone = pe('pastLogRowHtml')(Object.assign({}, added, { prep: undefined }));
+  check('未選択なら「—」を selected にし、chosen を付けない', /<select class="pastPrepSelect" [^>]*><option value="" selected>—/.test(rowNone), rowNone);
   check('削除ボタンは削除の列（pastDelCol）に入れる', /<td class="pastDelCol"><button[^>]*class="pastDelBtn">削除/.test(row), row);
   const css = read('style.css'), idx = read('index.html'), pastJs = read('js/past-exam.js'), studyJs = read('js/study-table.js');
   check('削除の列はふだん隠し、「🗑 削除」を押している間だけ出す', /\.past-log-table \.pastDelCol \{ display: none; \}/.test(css) && /\.past-log-table\.pastLogDeleting \.pastDelCol \{ display: table-cell; \}/.test(css) && /id="pastDelToggleBtn"/.test(idx) && /classList\.toggle\('pastLogDeleting', pastLogDeleting\)/.test(pastJs));
   check('表の見出しに予・復習の列', /<th>予・復習<\/th><th>メモ<\/th><th class="pastDelCol">削除<\/th>/.test(idx));
   check('記録フォームに予・復習の選択', /id="pastPrepSelect"[\s\S]{0,200}予復習/.test(idx));
+  check('表のプルダウンを替えたら（change）保存する', /addEventListener\('change'[\s\S]{0,200}\.pastPrepSelect[\s\S]{0,200}setPastExamLogPrep\(prepSel\.dataset\.key, prepSel\.value\)/.test(pastJs));
   check('学習カレンダーにも予・復習を出す', /it\.prep \? ' ｜ ' \+ escapeHtml\(it\.prep\)/.test(studyJs));
 }
 

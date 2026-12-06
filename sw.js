@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ronsho-app-cache-v250';
+const CACHE_NAME = 'ronsho-app-cache-v251';
 const PRECACHE_URLS = [
   './',
   './index.html',
