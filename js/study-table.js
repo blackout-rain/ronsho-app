@@ -574,7 +574,7 @@ function buildDayDetailHtml(dateStr) {
     });
     summary.examItems.forEach((it) => {
       html += '<div class="reviewItem">'
-        + '📝 [過去問] ' + escapeHtml(it.examType || '予備試験') + ' ｜ ' + escapeHtml(it.subject || '') + ' ｜ ' + escapeHtml(it.year || '') + ' ｜ ' + (it.round || 1) + '回目'
+        + '📝 [過去問] ' + escapeHtml(it.examType || '予備試験') + ' ｜ ' + escapeHtml(it.subject || '') + ' ｜ ' + escapeHtml(it.year || '') + ' ｜ ' + (it.round || 1) + '回目' + (it.prep ? ' ｜ ' + escapeHtml(it.prep) : '')
         + ' <button type="button" class="deleteExamDayItemBtn" data-key="' + escapeHtml(it.key) + '" style="margin-left:10px;color:#d32f2f;">削除</button>'
         + '</div>';
     });

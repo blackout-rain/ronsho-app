@@ -91,9 +91,52 @@ function examDocsSentenceKind(s, ctx) {
   }
   return { c: examDocsClassifySentence(s), src: 'auto' };
 }
+// 文の一部だけを手で直したところ（v34.8〜、js/exam-hl.js の examHlSetPart）も入れて、文を色ごとの切れ目に分ける。
+// 返す形：[{ a, b: 文の中の位置, k: examDocsSentenceKind と同じ形 }]。一部の直しが無ければ文全体の1つだけ（今までと同じ）。
+// 直したところの位置は「前後の空白を除いた文」の中の位置。c: 'auto' は「文全体を直した色をここだけ外す（学習・自動に戻す）」
+function examDocsSentencePieces(s, ctx) {
+  const str = String(s || '');
+  const k = examDocsSentenceKind(str, ctx);
+  const key = str.trim();
+  const rec = ctx && ctx.fixes && key && Object.prototype.hasOwnProperty.call(ctx.fixes, key) ? ctx.fixes[key] : null;
+  const parts = rec && Array.isArray(rec.parts)
+    ? rec.parts.filter(x => x && Number.isInteger(x.s) && Number.isInteger(x.e) && x.s >= 0 && x.e > x.s && ['good', 'bad', 'none', 'auto'].includes(x.c))
+      .slice().sort((x, y) => x.s - y.s || x.e - y.e)
+    : [];
+  if (parts.length === 0) return [{ a: 0, b: str.length, k: k }];
+  const lead = str.indexOf(key);
+  let noFix = null;
+  const autoKind = () => noFix || (noFix = examDocsSentenceKind(str, Object.assign({}, ctx, { fixes: {} })));
+  const out = [];
+  let pos = 0;
+  parts.forEach(x => {
+    const a = Math.max(pos, lead + Math.min(x.s, key.length));
+    const b = lead + Math.min(x.e, key.length);
+    if (b <= a) return;
+    if (a > pos) out.push({ a: pos, b: a, k: k });
+    out.push({ a: a, b: b, k: x.c === 'auto' ? autoKind() : { c: x.c === 'none' ? '' : x.c, src: 'fix', fix: x.c, part: true } });
+    pos = b;
+  });
+  if (pos < str.length) out.push({ a: pos, b: str.length, k: k });
+  return out;
+}
+// 文に付いている色（空白だけの切れ目は数えない）
+function examDocsSentenceColors(s, ctx) {
+  const str = String(s || '');
+  const out = [];
+  examDocsSentencePieces(str, ctx).forEach(pc => {
+    if (pc.k.c && !out.includes(pc.k.c) && str.slice(pc.a, pc.b).trim()) out.push(pc.k.c);
+  });
+  return out;
+}
 function examDocsParagraphClass(p, ctx) {
-  const kinds = examDocsSplitSentences(p).map(s => examDocsSentenceKind(s, ctx).c);
+  const kinds = [];
+  examDocsSplitSentences(p).forEach(s => examDocsSentenceColors(s, ctx).forEach(c => kinds.push(c)));
   return { bad: kinds.includes('bad'), good: kinds.includes('good') };
+}
+// 文1つ分のHTML（一部だけ直したところがあれば、切れ目ごとに印を付ける）。a：段落の中の文の始まり
+function examDocsSentencePiecesHtml(s, a, slice, si, ctx) {
+  return examDocsSentencePieces(s, ctx).map(pc => examDocsSentenceHtml(slice(a + pc.a, a + pc.b), pc.k, si, ctx)).join('');
 }
 // 1つの文の色の印。自動の色は今までどおり class="examHlGood" / "examHlBad" だけ。
 // 手で直した文は examHlFix、学んだ言い回しで決めた文は examHlLearn を足す（下線で見分ける）。
@@ -136,7 +179,7 @@ function examDocsParaHtml(p, hl, pi, marks, ctx) {
   const html = examDocsSplitSentences(text).map((s, si) => {
     const a = pos;
     pos += s.length;
-    return examDocsSentenceHtml(slice(a, pos), examDocsSentenceKind(s, ctx), si, ctx);
+    return examDocsSentencePiecesHtml(s, a, slice, si, ctx);
   }).join('');
   return '<p' + cls + at + '>' + html + '</p>';
 }
@@ -150,7 +193,7 @@ function examDocsCellHtml(p, hl, pi, marks, ctx) {
   return '<p data-pi="' + pi + '">' + examDocsSplitSentences(text).map((s, si) => {
     const a = pos;
     pos += s.length;
-    return examDocsSentenceHtml(slice(a, pos), examDocsSentenceKind(s, ctx), si, ctx);
+    return examDocsSentencePiecesHtml(s, a, slice, si, ctx);
   }).join('') + '</p>';
 }
 // 資料の表（v34.6〜、tools/exam-fetch/build.py）。t = { at, rows, cols, cells: [[行, 列, 行の数, 列の数], ...] }。
@@ -211,10 +254,11 @@ function examDocsCountMarks(paras, ctx) {
   let good = 0, bad = 0;
   (paras || []).forEach(p => {
     if (examDocsIsHeading(p)) return;
+    // 文の一部だけ色を変えたときは、その文を両方に数える
     examDocsSplitSentences(p).forEach(s => {
-      const c = examDocsSentenceKind(s, ctx).c;
-      if (c === 'good') good++;
-      else if (c === 'bad') bad++;
+      const cs = examDocsSentenceColors(s, ctx);
+      if (cs.includes('good')) good++;
+      if (cs.includes('bad')) bad++;
     });
   });
   return { good: good, bad: bad };
@@ -357,7 +401,8 @@ function examDocsFormatRemaining(ms) {
 // --- 表示の好み（この端末だけ）：並べ方・色分け・絞り込み ---
 function loadExamDocsView() {
   // mkColor・mkTap：マーカーの色と「文をタップで引く」（v34.0、js/exam-marks.js）
-  const d = { layout: 'tabs', hl: true, filter: 'all', minutes: EXAM_DOCS_MINUTE_PRESETS[0], mkColor: 'y', mkTap: false };
+  // hlUnit：色分けを直すとき、文を押して選ぶ単位（'clause'＝読点（、）まで／'sent'＝文全体。v34.8、js/exam-hl.js）
+  const d = { layout: 'tabs', hl: true, filter: 'all', minutes: EXAM_DOCS_MINUTE_PRESETS[0], mkColor: 'y', mkTap: false, hlUnit: 'clause' };
   try {
     const v = JSON.parse(localStorage.getItem(EXAM_DOCS_VIEW_KEY) || '{}');
     if (v && (v.layout === 'tabs' || v.layout === 'side')) d.layout = v.layout;
@@ -366,6 +411,7 @@ function loadExamDocsView() {
     if (v && Number.isInteger(v.minutes) && v.minutes >= 1 && v.minutes <= EXAM_DOCS_MINUTES_MAX) d.minutes = v.minutes;
     if (v && (v.mkColor === 'y' || v.mkColor === 'b' || v.mkColor === 'p')) d.mkColor = v.mkColor;
     if (v && typeof v.mkTap === 'boolean') d.mkTap = v.mkTap;
+    if (v && (v.hlUnit === 'clause' || v.hlUnit === 'sent')) d.hlUnit = v.hlUnit;
   } catch (e) {}
   return d;
 }

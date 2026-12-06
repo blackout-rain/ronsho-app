@@ -497,6 +497,8 @@ function initExamMarks() {
     examMarksUi.selTimer = setTimeout(() => {
       examMarksUi.selTimer = null;
       const r = examMarksSelectionRanges();
+      // 色分けを直している最中の採点実感は、色分けの帯で直す（js/exam-hl.js、v34.8〜）
+      if (r && typeof examHlTakeSelection === 'function' && examHlTakeSelection(r)) return;
       if (r) {
         examMarksUi.pending = r;
         examMarksUi.editing = null;
