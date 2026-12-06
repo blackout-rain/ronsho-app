@@ -169,18 +169,21 @@ function pastLogRowHtml(log) {
     + '<td class="pastLogShort" title="' + escapeHtml(log.year || '') + '">' + escapeHtml(pastExamYearShort(log.year)) + '</td>'
     + '<td class="pastLogShort pastLogRound" title="' + (Number(log.round) || 1) + '回目">' + pastExamRoundShort(log.round) + '</td>'
     + '<td class="pastLogShort">' + escapeHtml(formatPastExamDateWareki(log.date)) + '</td>'
-    + '<td class="pastPrepCell"><span class="pastPrepBtns">' + PAST_EXAM_PREP_OPTIONS.map(p =>
-      '<button type="button" class="pastPrepBtn' + (prep === p ? ' active' : '') + '" data-key="' + key + '" data-prep="' + p + '" aria-pressed="' + (prep === p) + '">' + p + '</button>').join('') + '</span></td>'
+    + '<td class="pastPrepCell"><select class="pastPrepSelect' + (prep ? ' chosen' : '') + '" data-key="' + key + '" aria-label="予・復習">'
+    + '<option value=""' + (prep ? '' : ' selected') + '>—</option>'
+    + PAST_EXAM_PREP_OPTIONS.map(p => '<option value="' + p + '"' + (prep === p ? ' selected' : '') + '>' + p + '</option>').join('')
+    + '</select></td>'
     + '<td contenteditable="true" data-key="' + key + '" class="pastMemoCell">' + escapeHtml(log.memo || '') + '</td>'
     + '<td class="pastDelCol"><button type="button" data-key="' + key + '" class="pastDelBtn">削除</button></td>';
 }
-// 予・復習を選ぶ（同じものをもう一度押すと外す）。変えたら true
+// 予・復習を選ぶ（v34.11〜表のプルダウンから。'' なら外す）。変えたら true
 function setPastExamLogPrep(key, prep, now) {
+  const next = prep || '';
+  if (next && !pastExamPrepValid(next)) return false;
   const logs = loadPastExamLogs();
   const idx = logs.findIndex(l => l.key === key);
   if (idx === -1) return false;
   const cur = pastExamPrepValid(logs[idx].prep) ? logs[idx].prep : '';
-  const next = pastExamPrepValid(prep) && prep !== cur ? prep : '';
   if (next === cur) return false;
   const item = { ...logs[idx], at: now || Date.now() };
   if (next) item.prep = next; else delete item.prep;
@@ -615,11 +618,6 @@ function initPastExamLogFeature() {
   }
 
   table.addEventListener('click', (e) => {
-    const prepBtn = e.target.closest('.pastPrepBtn');
-    if (prepBtn) {
-      if (setPastExamLogPrep(prepBtn.dataset.key, prepBtn.dataset.prep)) renderPastLogs();
-      return;
-    }
     const delBtn = e.target.closest('.pastDelBtn');
     if (delBtn) {
       if (!deletePastExamLog(delBtn.dataset.key)) return;
@@ -631,6 +629,12 @@ function initPastExamLogFeature() {
       pastLogExpanded = !pastLogExpanded;
       renderPastLogs();
     }
+  });
+
+  table.addEventListener('change', (e) => {
+    const prepSel = e.target.closest('.pastPrepSelect');
+    if (!prepSel) return;
+    if (setPastExamLogPrep(prepSel.dataset.key, prepSel.value)) renderPastLogs();
   });
 
   table.addEventListener('blur', (e) => {
