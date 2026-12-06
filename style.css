@@ -1654,6 +1654,21 @@ html.speechDarkActive { scrollbar-gutter: auto; } /* パソコンでスクロー
 }
 .pastLogExpandChip:hover { background: var(--tint-12); }
 .past-log-small-note { font-size: 11px; color: var(--text-secondary); margin-top: 6px; }
+/* v34.8：種別・科目・年度・回数・解答日は短く書いて折り返さない。削除の列は「🗑 削除」を押している間だけ出す */
+.past-log-table .pastLogShort { white-space: nowrap; }
+.past-log-table .pastLogRound { text-align: center; font-size: 14px; }
+.past-log-table .pastDelCol { display: none; }
+.past-log-table.pastLogDeleting .pastDelCol { display: table-cell; }
+.past-log-table .pastMemoCell { min-width: 6em; }
+.pastDelToggleBtn { margin-left: 6px; }
+.pastDelToggleBtn.active { background: #e05555; border-color: #e05555; color: #fff; }
+.pastPrepCell { white-space: nowrap; }
+.pastPrepBtns { display: inline-flex; gap: 3px; }
+.pastPrepBtn {
+  border: 1px solid var(--border-strong); background: var(--card-bg); color: var(--text-secondary);
+  border-radius: 999px; padding: 3px 8px; font-size: 11px; font-weight: 700; cursor: pointer; line-height: 1.3;
+}
+.pastPrepBtn.active { background: #0057e7; border-color: #0057e7; color: #fff; }
 /* ▲▲▲ 過去問ログ タブ用 ここまで ▲▲▲ */
 /* ▼▼▼ 過去問ログ一覧マトリクス（新規追加・既存クラスとは無関係） ▼▼▼ */
 .pastMatrixCard {
@@ -2135,7 +2150,6 @@ html { scrollbar-gutter: stable; }
 .examHlBad.examHlFix, .examHlBad.examHlLearn { text-decoration-color: #d64545; }
 .examHlS { cursor: pointer; border-radius: 3px; }
 .examHlS:hover { box-shadow: 0 0 0 1px var(--border-strong); }
-.examHlS.examHlPicked { box-shadow: 0 0 0 2px #0057e7; }
 .examHlEditBtn { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card-bg); color: var(--text); cursor: pointer; box-shadow: none; }
 .examHlEditBtn.active { background: #0057e7; border-color: #0057e7; color: #fff; }
 .examHlEditPanel { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; }
@@ -2155,6 +2169,10 @@ html { scrollbar-gutter: stable; }
 .examHlBarBtn:not(.examHlGood):not(.examHlBad) { background: var(--card-bg); border-color: var(--border-strong); }
 .examHlBarBtn.examHlGood, .examHlBarBtn.examHlBad { padding: 7px 14px; border-radius: 999px; }
 .examMarkBar .examHlBarBtn.active { border-color: var(--text); }
+/* 押して選ぶ単位（読点（、）まで／文全体）の切り替え（v34.8） */
+.examHlUnit { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 999px; overflow: hidden; }
+.examHlUnitBtn { border: none; background: var(--card-bg); color: var(--text-secondary); font-size: 12px; font-weight: 700; padding: 6px 10px; cursor: pointer; box-shadow: none; }
+.examHlUnitBtn.active { background: #0057e7; color: #fff; }
 .examDocPractice { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
 .examDocPractice select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border-strong); font-size: 13px; }
 .examDocPracticeHint { font-size: 11.5px; color: var(--text-secondary); }

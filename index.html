@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>論証集アプリ v34.7（採点実感の色分けを手で直せるように・直した文から言い回しを学んでほかの採点実感にも広げる）</title>
+<title>論証集アプリ v34.8（採点実感の色分けを文の一部・なぞった範囲・読点までで直せるように・過去問ログの表を短く・予／復習の欄・削除は押したときだけ）</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0057e7">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,7 +25,7 @@ try {
 <script src="vendor/jszip/jszip.min.js"></script><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v34.7</span></h1>
+<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v34.8</span></h1>
 <div id="status"></div>
 <div id="syncConflictBanner" class="syncConflictBanner"></div>
 <div id="backupReminderBanner" class="backupReminderBanner"></div>
@@ -204,6 +204,7 @@ try {
       </div>
       <div class="pastLogCol">
         <button type="button" id="pastAddToggleBtn" class="pastAddToggleBtn">＋ 記録する</button>
+        <button type="button" id="pastDelToggleBtn" class="pastAddToggleBtn pastDelToggleBtn" aria-pressed="false">🗑 削除</button>
         <div class="past-log-header" id="pastLogForm">
           <button id="pastSaveBtn">記録する</button>
           <span>種別：</span>
@@ -223,9 +224,16 @@ try {
           </select>
           <span>解答日：</span>
           <input type="date" id="pastDateInput">
+          <span>予・復習：</span>
+          <select id="pastPrepSelect">
+            <option value="">—</option>
+            <option value="予習">予習</option>
+            <option value="復習">復習</option>
+            <option value="予復習">予復習</option>
+          </select>
         </div>
         <table class="past-log-table" id="pastLogTable">
-          <thead><tr><th>種別</th><th>科目</th><th>年度</th><th>回数</th><th>解答日</th><th>メモ</th><th>削除</th></tr></thead>
+          <thead><tr><th>種別</th><th>科目</th><th>年度</th><th>回</th><th>解答日</th><th>予・復習</th><th>メモ</th><th class="pastDelCol">削除</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>

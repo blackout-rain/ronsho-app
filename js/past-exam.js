@@ -91,12 +91,55 @@ function loadPastExamLogs() {
     // 解答日だけ変えて記録すると上書きされてしまっていた。解答日もキーに
     // 含めることで、日付が違えば別のログとして残せるようにする
     const key = examType + '|' + l.subject + '|' + l.year + '|' + l.round + '|' + (l.date || '');
-    if (l.examType && l.key === key) return l;
-    migrated = true;
-    return { ...l, examType: examType, key: key };
+    let out = l;
+    if (!(l.examType && l.key === key)) out = { ...out, examType: examType, key: key };
+    // v34.8：メモが「予習」「復習」「予習・復習」だけのものは、予・復習の欄へ移す
+    const moved = pastExamMovePrepFromMemo(out);
+    if (moved !== out) out = moved;
+    if (out !== l) migrated = true;
+    return out;
   });
   if (migrated) savePastExamLogs(logs);
   return logs;
+}
+
+// 予・復習の欄（v34.8〜）。ログの prep に '予習' | '復習' | '予復習' を持つ（無ければ未選択）
+const PAST_EXAM_PREP_OPTIONS = ['予習', '復習', '予復習'];
+function pastExamPrepValid(v) { return PAST_EXAM_PREP_OPTIONS.includes(v); }
+// メモの文が「予習」「復習」「予習・復習」（「予復習」「予習／復習」なども）だけなら、その値。違えば ''
+function pastExamPrepFromMemo(memo) {
+  const t = String(memo || '').replace(/[\s　]/g, '');
+  if (t === '予習') return '予習';
+  if (t === '復習') return '復習';
+  if (/^(予習[・･、,，\/／&＆+＋と]?復習|予復習|予・復習)$/.test(t)) return '予復習';
+  return '';
+}
+// 今までメモに書いていた「予習」などを、予・復習の欄へ移す（移したら新しいログを返す。移すものが無ければそのまま）。
+// 付けた時刻 at は1ミリ秒だけ進める：同期で古い版（メモのまま）と並んだとき、移した方を採るため。
+// 今の時刻にはしない（ほかの端末で消したログを、移しただけで生き返らせないため）
+function pastExamMovePrepFromMemo(l) {
+  if (!l || typeof l !== 'object' || pastExamPrepValid(l.prep)) return l;
+  const prep = pastExamPrepFromMemo(l.memo);
+  if (!prep) return l;
+  return { ...l, prep: prep, memo: '', at: (Number(l.at) || 0) + 1 };
+}
+// 表の短い書き方（v34.8〜）。種別は「新」「予」、科目は「民訴法」「刑訴法」など、年度は「R8」「H30」、回数は「①②」
+const PAST_EXAM_SUBJECT_SHORT = { '民事訴訟法': '民訴法', '刑事訴訟法': '刑訴法', '実務基礎民事': '民実', '実務基礎刑事': '刑実' };
+function pastExamTypeShort(t) {
+  const v = t || '予備試験';
+  return v === '新司法試験' ? '新' : v === '予備試験' ? '予' : v;
+}
+function pastExamSubjectShort(s) {
+  const v = String(s || '').trim();
+  return Object.prototype.hasOwnProperty.call(PAST_EXAM_SUBJECT_SHORT, v) ? PAST_EXAM_SUBJECT_SHORT[v] : v;
+}
+function pastExamYearShort(yearText) {
+  const y = pastMatrixParseYear(yearText);
+  return y ? y.era + y.num : String(yearText || '');
+}
+function pastExamRoundShort(round) {
+  const n = Number(round) || 1;
+  return n >= 1 && n <= 20 ? String.fromCharCode(0x2460 + n - 1) : n + '回';
 }
 
 function savePastExamLogs(logs) {
@@ -113,6 +156,38 @@ function savePastExamLogs(logs) {
 // 展開できるようにする
 const PAST_LOG_DISPLAY_LIMIT = 5;
 let pastLogExpanded = false;
+// 削除ボタンは「🗑 削除」を押している間だけ出す（v34.8〜。押し間違いで消さないように）
+let pastLogDeleting = false;
+
+// 表の1行（種別・科目・年度・回数は短く書き、元の書き方は title に出す）
+function pastLogRowHtml(log) {
+  const key = escapeHtml(log.key);
+  const type = log.examType || '予備試験';
+  const prep = pastExamPrepValid(log.prep) ? log.prep : '';
+  return '<td class="pastLogShort" title="' + escapeHtml(type) + '">' + escapeHtml(pastExamTypeShort(type)) + '</td>'
+    + '<td class="pastLogShort" title="' + escapeHtml(log.subject || '') + '">' + escapeHtml(pastExamSubjectShort(log.subject)) + '</td>'
+    + '<td class="pastLogShort" title="' + escapeHtml(log.year || '') + '">' + escapeHtml(pastExamYearShort(log.year)) + '</td>'
+    + '<td class="pastLogShort pastLogRound" title="' + (Number(log.round) || 1) + '回目">' + pastExamRoundShort(log.round) + '</td>'
+    + '<td class="pastLogShort">' + escapeHtml(formatPastExamDateWareki(log.date)) + '</td>'
+    + '<td class="pastPrepCell"><span class="pastPrepBtns">' + PAST_EXAM_PREP_OPTIONS.map(p =>
+      '<button type="button" class="pastPrepBtn' + (prep === p ? ' active' : '') + '" data-key="' + key + '" data-prep="' + p + '" aria-pressed="' + (prep === p) + '">' + p + '</button>').join('') + '</span></td>'
+    + '<td contenteditable="true" data-key="' + key + '" class="pastMemoCell">' + escapeHtml(log.memo || '') + '</td>'
+    + '<td class="pastDelCol"><button type="button" data-key="' + key + '" class="pastDelBtn">削除</button></td>';
+}
+// 予・復習を選ぶ（同じものをもう一度押すと外す）。変えたら true
+function setPastExamLogPrep(key, prep, now) {
+  const logs = loadPastExamLogs();
+  const idx = logs.findIndex(l => l.key === key);
+  if (idx === -1) return false;
+  const cur = pastExamPrepValid(logs[idx].prep) ? logs[idx].prep : '';
+  const next = pastExamPrepValid(prep) && prep !== cur ? prep : '';
+  if (next === cur) return false;
+  const item = { ...logs[idx], at: now || Date.now() };
+  if (next) item.prep = next; else delete item.prep;
+  logs[idx] = item;
+  savePastExamLogs(logs);
+  return true;
+}
 
 function renderPastLogs() {
   const table = document.getElementById('pastLogTable');
@@ -140,15 +215,10 @@ function renderPastLogs() {
   const total = logs.length;
   const visibleLogs = pastLogExpanded ? logs : logs.slice(0, PAST_LOG_DISPLAY_LIMIT);
 
+  table.classList.toggle('pastLogDeleting', pastLogDeleting);
   visibleLogs.forEach((log) => {
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td>' + escapeHtml(log.examType || '予備試験') + '</td>'
-      + '<td>' + escapeHtml(log.subject || '') + '</td>'
-      + '<td>' + escapeHtml(log.year || '') + '</td>'
-      + '<td>' + log.round + '回目</td>'
-      + '<td>' + escapeHtml(formatPastExamDateWareki(log.date)) + '</td>'
-      + '<td contenteditable="true" data-key="' + escapeHtml(log.key) + '" class="pastMemoCell">' + escapeHtml(log.memo || '') + '</td>'
-      + '<td><button type="button" data-key="' + escapeHtml(log.key) + '" class="pastDelBtn">削除</button></td>';
+    tr.innerHTML = pastLogRowHtml(log);
     tbody.appendChild(tr);
   });
 
@@ -157,7 +227,7 @@ function renderPastLogs() {
     trFoot.className = 'pastLogExpandRow';
     const remaining = total - PAST_LOG_DISPLAY_LIMIT;
     const label = pastLogExpanded ? ('直近' + PAST_LOG_DISPLAY_LIMIT + '件だけ表示 ▲') : ('+ 残り' + remaining + '件を表示 ▼');
-    trFoot.innerHTML = '<td colspan="7"><button type="button" id="pastLogExpandBtn" class="pastLogExpandChip">' + label + '</button></td>';
+    trFoot.innerHTML = '<td colspan="8"><button type="button" id="pastLogExpandBtn" class="pastLogExpandChip">' + label + '</button></td>';
     tbody.appendChild(trFoot);
   }
 }
@@ -262,11 +332,13 @@ function pastMatrixCellHtml(round) {
 }
 // 過去問ログ保存フォーム（保存ボタン）とマスのクリックの両方から使う、
 // 共通の「1件追加/上書き」処理
-function upsertPastExamLogEntry(examType, subject, year, round, date) {
+// prep：予・復習（'予習'|'復習'|'予復習'）。空・省略なら、記録済みのログの値をそのまま使う
+function upsertPastExamLogEntry(examType, subject, year, round, date, prep) {
   const logs = loadPastExamLogs();
   const key = examType + '|' + subject + '|' + year + '|' + round + '|' + date;
   const existingIdx = logs.findIndex(l => l.key === key);
   const isNewLog = existingIdx === -1;
+  const prepValue = pastExamPrepValid(prep) ? prep : (existingIdx >= 0 && pastExamPrepValid(logs[existingIdx].prep) ? logs[existingIdx].prep : '');
   const newItem = {
     key: key,
     examType: examType,
@@ -278,6 +350,7 @@ function upsertPastExamLogEntry(examType, subject, year, round, date) {
     // 付けた時刻。同期で2台のログを合わせるとき、消した印より新しいかを見る
     at: Date.now()
   };
+  if (prepValue) newItem.prep = prepValue;
   if (existingIdx >= 0) logs[existingIdx] = newItem; else logs.push(newItem);
   savePastExamLogs(logs);
   // 既存の記録を上書き（メモ変更など）しただけの場合は加算しない。
@@ -515,6 +588,8 @@ function initPastExamLogFeature() {
     const year = document.getElementById('pastYearInput').value.trim();
     const round = Number(document.getElementById('pastRoundSelect').value || '1');
     const date = document.getElementById('pastDateInput').value;
+    const prepSel = document.getElementById('pastPrepSelect');
+    const prep = prepSel ? prepSel.value : '';
 
     if (!subject || !year || !date) {
       alert('科目・年度・解答日を入力してください。');
@@ -523,12 +598,28 @@ function initPastExamLogFeature() {
 
     // 種別＋科目＋年度＋回数＋解答日が全て一致する場合のみ上書きする
     // （同じ回数のまま予習・復習で日付を変えて記録した場合は別のログにする）
-    upsertPastExamLogEntry(examType, subject, year, round, date);
+    upsertPastExamLogEntry(examType, subject, year, round, date, prep);
     renderPastLogs();
     renderPastMatrixTable();
   });
 
+  const delToggleBtn = document.getElementById('pastDelToggleBtn');
+  if (delToggleBtn) {
+    delToggleBtn.addEventListener('click', () => {
+      pastLogDeleting = !pastLogDeleting;
+      delToggleBtn.textContent = pastLogDeleting ? '✓ 削除を終える' : '🗑 削除';
+      delToggleBtn.classList.toggle('active', pastLogDeleting);
+      delToggleBtn.setAttribute('aria-pressed', String(pastLogDeleting));
+      renderPastLogs();
+    });
+  }
+
   table.addEventListener('click', (e) => {
+    const prepBtn = e.target.closest('.pastPrepBtn');
+    if (prepBtn) {
+      if (setPastExamLogPrep(prepBtn.dataset.key, prepBtn.dataset.prep)) renderPastLogs();
+      return;
+    }
     const delBtn = e.target.closest('.pastDelBtn');
     if (delBtn) {
       if (!deletePastExamLog(delBtn.dataset.key)) return;

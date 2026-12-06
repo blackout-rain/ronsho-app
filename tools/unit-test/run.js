@@ -1043,7 +1043,8 @@ console.log('\n■ 過去問の資料：表示・色分け・読んだ印・論�
   ex('localStorage.setItem("ronshoExamPracticeV1", "{壊れた")');
   eq('壊れた解答中の値は無視する', ex('loadExamPractice()'), null);
   // v34.0 でマーカーの色（黄）と「文をタップで引く」（オフ）を表示の好みに足した
-  eq('表示の好みの既定値（解く時間は40分・マーカーは黄・文タップはオフ）', ex('loadExamDocsView()'), { layout: 'tabs', hl: true, filter: 'all', minutes: 40, mkColor: 'y', mkTap: false });
+  // v34.8 で hlUnit（色分けを直すときに文を押して選ぶ単位。既定は読点（、）まで）を足した
+  eq('表示の好みの既定値（解く時間は40分・マーカーは黄・文タップはオフ・色分けの手直しは読点まで）', ex('loadExamDocsView()'), { layout: 'tabs', hl: true, filter: 'all', minutes: 40, mkColor: 'y', mkTap: false, hlUnit: 'clause' });
   // 解く時間：40分・45分・その他（入力する）（v32.2）
   eq('解く時間の選択肢は40分と45分', ex('EXAM_DOCS_MINUTE_PRESETS'), [40, 45]);
   eq('まだ選んでいなければ40分', ex('examDocsPracticeMinutes()'), 40);
@@ -1375,6 +1376,125 @@ console.log('\n■ 採点実感の色分けの手直しと学習（v34.7）');
   check('手直しは手動バックアップから戻せる', /data\.examHlFix[\s\S]{0,120}ronshoExamHlFixV1/.test(bk));
   check('index.html で exam-hl.js を exam-docs.js・exam-marks.js の後に読み、オフライン用にも入れる', idx.indexOf('js/exam-hl.js') > idx.indexOf('js/exam-marks.js') && sw.includes("'./js/exam-hl.js'") && sw.includes("'./data/exam/hl-stats.json'"));
   check('色分けを直している最中の文の押下は、マーカーより先に見る', (() => { const ed = read('js/exam-docs.js'); return ed.indexOf('examHlHandleBodyClick(e)') > 0 && ed.indexOf('examHlHandleBodyClick(e)') < ed.indexOf('examMarksHandleBodyClick(e)'); })());
+}
+
+console.log('\n■ 採点実感の色分け：文の一部・なぞった範囲・読点までの区切りで直す（v34.8）');
+{
+  const hl = loadApp(['js/core.js', 'js/past-exam.js', 'js/lawref.js', 'js/exam-docs.js', 'js/exam-refs.js', 'js/exam-marks.js', 'js/exam-hl.js']);
+  const J = v => JSON.parse(JSON.stringify(v));
+  const part = hl('examHlSetPart'), set = hl('examHlSetFix');
+  const DK = '新司法試験|7|民法';
+  const S = '結論は妥当であるが、理由付けが不十分な答案が多かった。';
+  // 保存の形
+  const m1 = J(part({ d: {}, ign: {} }, DK, '　' + S, 10, 22, 'bad', 100));
+  eq('文の一部だけ直すと、文（前後の空白を除く）の中の位置で覚える', m1, { d: { [DK]: { [S]: { at: 100, parts: [{ s: 10, e: 22, c: 'bad' }] } } }, ign: {} });
+  const SP = '結論は妥当である。　なお、理由付けが不十分な答案が多かった。';
+  eq('選んだところの前後の空白は含めない', J(part({ d: {}, ign: {} }, DK, SP, 9, 13, 'bad', 1)).d[DK][SP].parts, [{ s: 10, e: 13, c: 'bad' }]);
+  eq('文のほぼ全体（終わりの「。」は無くてもよい）なら、文全体を直す', J(part({ d: {}, ign: {} }, DK, S, 0, S.length - 1, 'good', 5)).d[DK][S], { c: 'good', at: 5 });
+  const m2 = J(part(m1, DK, S, 0, 10, 'good', 200));
+  eq('別のところを直すと足していく（並べて覚える）', m2.d[DK][S].parts, [{ s: 0, e: 10, c: 'good' }, { s: 10, e: 22, c: 'bad' }]);
+  eq('重なったところは新しい色で上書きする', J(part(m2, DK, S, 5, 15, 'none', 300)).d[DK][S].parts, [{ s: 0, e: 5, c: 'good' }, { s: 5, e: 15, c: 'none' }, { s: 15, e: 22, c: 'bad' }]);
+  eq('同じ色で重なる・隣り合うところは1つにまとめる', J(part(m1, DK, S, 20, 26, 'bad', 300)).d[DK][S].parts, [{ s: 10, e: 26, c: 'bad' }]);
+  eq('自動に戻すと、そこの直しを消す（何も残らなければ文ごと消える）', J(part(m1, DK, S, 0, 30, null, 400)).d, {});
+  // 文全体を直した文の一部を自動に戻す → そこだけ 'auto'
+  const mw = set({ d: {}, ign: {} }, DK, S, 'bad', 10);
+  const mwa = J(part(mw, DK, S, 0, 10, null, 20));
+  eq('文全体を直した文の一部を自動に戻すと、そこだけ auto', mwa.d[DK][S], { at: 20, c: 'bad', parts: [{ s: 0, e: 10, c: 'auto' }] });
+  eq('文全体と同じ色の一部の直しは覚えない', J(part(mw, DK, S, 0, 10, 'bad', 30)).d[DK][S], { at: 30, c: 'bad' });
+  eq('文全体を直すと、一部の直しは消える', J(set(m2, DK, S, 'none', 50)).d[DK][S], { c: 'none', at: 50 });
+  eq('元の値は変えない', J(m1).d[DK][S].parts.length, 1);
+
+  // 描く：切れ目ごとに印を付ける
+  const ctxOf = (map, edit) => ({ fixes: map.d[DK] || {}, model: null, edit: !!edit });
+  const body = hl('examDocsBodyHtml');
+  const paras = ['〔設問１〕', S + 'よく書けていた答案もあった。'];
+  const h1 = body(paras, { hl: true, filter: 'all', hlCtx: ctxOf(m2) });
+  check('一部だけ直したところに色と実線の下線を付け、残りは自動の色', h1.includes('<span class="examHlGood examHlFix">結論は妥当であるが、</span>') && h1.includes('<span class="examHlBad examHlFix">理由付けが不十分な答案が</span>') && h1.includes('<span class="examHlBad">多かった。</span>'), h1);
+  const h2 = body(paras, { hl: true, filter: 'all', hlCtx: ctxOf(m2, true) });
+  check('直している最中は、切れ目ごとに同じ文の番号（data-si）を付ける', (h2.match(/data-si="0"/g) || []).length === 3 && /data-si="1"/.test(h2), h2);
+  const hw = body(paras, { hl: true, filter: 'all', hlCtx: Object.assign(ctxOf(mwa), { fixes: mwa.d[DK] }) });
+  check('文全体を直した文の auto のところは、学習・自動の色に戻す', hw.includes('<span class="examHlBad">結論は妥当であるが、</span>') && hw.includes('examHlBad examHlFix">理由付け'), hw);
+  check('一部の直しが無い文は今までどおり1つの印', h1.includes('<span class="examHlGood">よく書けていた答案もあった。</span>'), h1);
+  // 数・絞り込み：一部だけ良い例の文は、良い例にも注意点にも数える
+  eq('一部だけ色を変えた文は、その色にも数える', J(hl('examDocsCountMarks')(paras, ctxOf(m2))), { good: 2, bad: 1 });
+  check('「良い例だけ」に、一部だけ良い例の段落も出す', /結論は妥当/.test(body(paras, { hl: true, filter: 'good', hlCtx: ctxOf(m2) })));
+  const mn = J(part({ d: {}, ign: {} }, DK, S, 10, 22, 'none', 1));
+  eq('自動の注意点の一部を色なしにしても、残りが注意点なら注意点に数える', J(hl('examDocsCountMarks')([S], ctxOf(mn))), { good: 0, bad: 1 });
+
+  // 読点（、）までの区切り・押したところ
+  const clause = hl('examHlClauseRange');
+  eq('読点までの区切り（前の区切り）', J(clause(S, 3)), { s: 0, e: 10 });
+  eq('読点までの区切り（後ろの区切り）', J(clause(S, 12)), { s: 10, e: S.length });
+  eq('読点の無い文は文全体', J(clause('よく書けていた。', 2)), { s: 0, e: 8 });
+  const tap = hl('examHlTapRange');
+  const P = '　' + S + 'よく書けていた。';
+  eq('段落の中の押した位置から、読点までの区切りを選ぶ', J(tap(P, 14, 'clause')), { s: 11, e: 1 + S.length, sentence: { s: 1, e: 1 + S.length }, clause: true });
+  eq('「文全体」なら文全体（頭の空白は除く）', J(tap(P, 3, 'sent')), { s: 1, e: 1 + S.length, sentence: { s: 1, e: 1 + S.length }, clause: true });
+  eq('読点の無い文では区切りの切り替えを出さない', J(tap(P, P.length - 2, 'clause')).clause, false);
+  // なぞった範囲（いくつかの文・段落にまたがる）を文ごとに分ける
+  const pieces = hl('examHlPiecesFromRanges');
+  const ps2 = ['〔設問１〕', P, '以上である。'];
+  eq('なぞった範囲を文ごとに分ける（見出しは除く）', J(pieces(ps2, [{ p: 0, s: 2, e: 6 }, { p: 1, s: 11, e: P.length }, { p: 2, s: 0, e: 2 }])),
+    [{ p: 1, sentence: S, s: 10, e: S.length }, { p: 1, sentence: 'よく書けていた。', s: 0, e: 8 }, { p: 2, sentence: '以上である。', s: 0, e: 2 }]);
+  const applied = J(hl('examHlApplyPieces')({ d: {}, ign: {} }, DK, pieces(ps2, [{ p: 1, s: 11, e: P.length }]), 'bad', 7));
+  eq('なぞった範囲に色を付けると、文の一部・文全体をそれぞれ直す', applied.d[DK], { [S]: { at: 7, parts: [{ s: 10, e: S.length, c: 'bad' }] }, 'よく書けていた。': { c: 'bad', at: 7 } });
+  // 学習・数
+  const ex = J(hl('examHlFixExamples')(m2));
+  eq('一部だけ直したところも、その部分の文を学習に使う', ex.map(x => [x.t, x.c]), [['結論は妥当であるが、', 'good'], ['理由付けが不十分な答案が', 'bad']]);
+  eq('直した文の数は、一部だけ直した文も1文と数える', hl('examHlFixCount')(applied), 2);
+  check('文全体の c が無い記録でも、文全体の色は学習・自動のまま', J(hl('examDocsSentenceKind')(S, ctxOf(m1))).src === 'auto');
+  // 画面のつながり（ソースの確認）
+  const mkJs = read('js/exam-marks.js');
+  check('色分けを直している最中のなぞった範囲は、マーカーの帯より先に色分けの帯で受ける', mkJs.indexOf('examHlTakeSelection(r)') > 0 && mkJs.indexOf('examHlTakeSelection(r)') < mkJs.indexOf("examMarksShowBar('sel')"));
+  hl('localStorage.setItem("ronshoExamDocsViewV1", JSON.stringify({ hlUnit: "sent" }))');
+  eq('押して選ぶ単位を覚える（文全体）', hl('loadExamDocsView()').hlUnit, 'sent');
+  hl('localStorage.setItem("ronshoExamDocsViewV1", JSON.stringify({ hlUnit: "x" }))');
+  eq('知らない単位は読点まで', hl('loadExamDocsView()').hlUnit, 'clause');
+}
+
+console.log('\n■ 過去問ログ：短い書き方・予・復習の欄・削除の出し方（v34.8）');
+{
+  const pe = loadApp(['js/core.js', 'js/past-exam.js']);
+  eq('種別は「新」「予」', [pe('pastExamTypeShort')('新司法試験'), pe('pastExamTypeShort')('予備試験'), pe('pastExamTypeShort')(undefined)], ['新', '予', '予']);
+  eq('科目は「民訴法」「刑訴法」「民実」「刑実」、ほかはそのまま', ['民事訴訟法', '刑事訴訟法', '実務基礎民事', '実務基礎刑事', '民法', '行政法', 'その他の科目'].map(x => pe('pastExamSubjectShort')(x)), ['民訴法', '刑訴法', '民実', '刑実', '民法', '行政法', 'その他の科目']);
+  eq('年度は「R8」「H30」「R1」、読めなければそのまま', ['令和8年', '平成30年', '令和元年', 'R5', '２０２５年'].map(x => pe('pastExamYearShort')(x)), ['R8', 'H30', 'R1', 'R5', '２０２５年']);
+  eq('回数は①②…（21回目からは数字）', [1, 2, 10, 20, 21, undefined].map(x => pe('pastExamRoundShort')(x)), ['①', '②', '⑩', '⑳', '21回', '①']);
+  eq('メモから予・復習を読む', ['予習', ' 復習 ', '予習・復習', '予習／復習', '予復習', '予習と復習', '予習した', '復習2回目', ''].map(x => pe('pastExamPrepFromMemo')(x)), ['予習', '復習', '予復習', '予復習', '予復習', '予復習', '', '', '']);
+  // 今あるログ：メモが予習・復習だけのものを移す
+  pe('localStorage.clear()');
+  const old = [
+    { key: '新司法試験|民法|令和8年|1|2026-12-01', examType: '新司法試験', subject: '民法', year: '令和8年', round: 1, date: '2026-12-01', memo: '予習・復習', at: 500 },
+    { key: '新司法試験|刑法|令和8年|1|2026-12-02', examType: '新司法試験', subject: '刑法', year: '令和8年', round: 1, date: '2026-12-02', memo: '予習' },
+    { key: '新司法試験|商法|令和8年|1|2026-12-03', examType: '新司法試験', subject: '商法', year: '令和8年', round: 1, date: '2026-12-03', memo: '予習が足りない', at: 7 }
+  ];
+  pe('localStorage.setItem("ronshoPastExamLogs_v1", ' + JSON.stringify(JSON.stringify(old)) + ')');
+  const moved = JSON.parse(JSON.stringify(pe('loadPastExamLogs()')));
+  eq('メモが予習・復習だけなら予・復習の欄へ移し、メモを空にする', moved.map(l => [l.prep, l.memo]), [['予復習', ''], ['予習', ''], [undefined, '予習が足りない']]);
+  eq('移したログの時刻は1ミリ秒だけ進める（同期で移した方を採る・消したログを生き返らせない）', moved.map(l => l.at), [501, 1, 7]);
+  eq('移したことを保存する（2回目は変えない）', JSON.parse(pe('localStorage.getItem("ronshoPastExamLogs_v1")')).map(l => l.at), [501, 1, 7]);
+  pe('loadPastExamLogs()');
+  eq('2回読んでも時刻は進まない', JSON.parse(pe('localStorage.getItem("ronshoPastExamLogs_v1")')).map(l => l.at), [501, 1, 7]);
+  // 予・復習を選ぶ
+  const k = moved[2].key;
+  eq('予・復習を選べる', [pe('setPastExamLogPrep')(k, '復習', 900), pe('loadPastExamLogs()')[2].prep, pe('loadPastExamLogs()')[2].at], [true, '復習', 900]);
+  eq('同じものをもう一度押すと外す', [pe('setPastExamLogPrep')(k, '復習', 901), pe('loadPastExamLogs()')[2].prep], [true, undefined]);
+  eq('知らない値・無いログでは何もしない', [pe('setPastExamLogPrep')('無い', '予習', 1), pe('setPastExamLogPrep')(k, 'x', 1)], [false, false]);
+  // 記録フォーム・マスのクリック
+  pe('upsertPastExamLogEntry("予備試験", "刑事訴訟法", "令和7年", 2, "2026-12-05", "予習")');
+  const added = pe('loadPastExamLogs()').find(l => l.subject === '刑事訴訟法');
+  eq('記録するときに予・復習も入れられる', added.prep, '予習');
+  pe('upsertPastExamLogEntry("予備試験", "刑事訴訟法", "令和7年", 2, "2026-12-05")');
+  eq('同じログを付け直しても（マスを押したなど）予・復習は残す', pe('loadPastExamLogs()').find(l => l.subject === '刑事訴訟法').prep, '予習');
+  // 表の1行
+  const row = pe('pastLogRowHtml')(Object.assign({}, added, { memo: 'メモ' }));
+  check('表には短く書き、元の書き方は title に出す', /title="予備試験">予</.test(row) && /title="刑事訴訟法">刑訴法</.test(row) && /title="令和7年">R7</.test(row) && /title="2回目">②</.test(row), row);
+  check('予習・復習・予復習のボタンを並べ、選んだものを active にする', /class="pastPrepBtn active"[^>]*data-prep="予習"/.test(row) && /data-prep="復習"/.test(row) && /data-prep="予復習"/.test(row), row);
+  check('削除ボタンは削除の列（pastDelCol）に入れる', /<td class="pastDelCol"><button[^>]*class="pastDelBtn">削除/.test(row), row);
+  const css = read('style.css'), idx = read('index.html'), pastJs = read('js/past-exam.js'), studyJs = read('js/study-table.js');
+  check('削除の列はふだん隠し、「🗑 削除」を押している間だけ出す', /\.past-log-table \.pastDelCol \{ display: none; \}/.test(css) && /\.past-log-table\.pastLogDeleting \.pastDelCol \{ display: table-cell; \}/.test(css) && /id="pastDelToggleBtn"/.test(idx) && /classList\.toggle\('pastLogDeleting', pastLogDeleting\)/.test(pastJs));
+  check('表の見出しに予・復習の列', /<th>予・復習<\/th><th>メモ<\/th><th class="pastDelCol">削除<\/th>/.test(idx));
+  check('記録フォームに予・復習の選択', /id="pastPrepSelect"[\s\S]{0,200}予復習/.test(idx));
+  check('学習カレンダーにも予・復習を出す', /it\.prep \? ' ｜ ' \+ escapeHtml\(it\.prep\)/.test(studyJs));
 }
 
 console.log('\n■ 出題趣旨の条文・判例：読み取り・索引・照合（v33.0）');
