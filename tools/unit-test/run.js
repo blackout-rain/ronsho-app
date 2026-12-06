@@ -157,6 +157,49 @@ console.log('\n■ 条文参照の検出');
   eq('漢数字の変換', [app('lawrefParseNum')('九十'), app('lawrefParseNum')('百二十一'), app('lawrefParseNum')('千')], [90, 121, 1000]);
 }
 
+console.log('\n■ 条文参照の「同法」（v34.10）');
+{
+  const find = (text, subject, state) => app('lawrefFindRefs')(text, subject, state).map(r => r.label);
+  eq('「同法」は直前に条番号つきで出た法律', find('刑事訴訟法第２１８条第５項を準用し…身体検査（同法第２１８条第１項）'), ['刑事訴訟法218条第5項', '刑事訴訟法218条第1項']);
+  eq('「同法」が続いても同じ法律', find('民法第４６５条第１項において準用する同法第４４２条、同法第４４３条'), ['民法465条第1項', '民法442条', '民法443条']);
+  eq('条番号なしで出た法律名も指せる', find('労働組合法の規定によれば、同法第７条'), ['労働組合法7条']);
+  eq('「日本国憲法」は憲法', find('日本国憲法の下で、同法第２１条'), ['憲法21条']);
+  eq('ほかの法律（老人福祉法）の「同法」は拾わない', find('入所措置の老人福祉法上の根拠規定である同法第１１条が'), []);
+  eq('旧法の「同法」は拾わない', find('旧民法の規定では、同法第１条'), []);
+  eq('直前の法律名に条番号が無く、その前に別の法律が条番号つきで出ていれば迷うので拾わない',
+    find('老人福祉法第１１条の措置。同条には手がかりはないが、同法第１２条の２で、措置解除に対する行政手続法の適用除外が定められ…同法第１１条第１項'), []);
+  eq('「違法」「方法」「法的」は法律名とみない', find('刑法第３５条の正当行為は違法でない。法的な評価の方法として、同法第３６条'), ['刑法35条', '刑法36条']);
+  eq('「労働組合法」は「合法」で終わっても法律名', find('労働組合法上の、同法第１５条'), ['労働組合法15条']);
+  const st = {};
+  find('刑法第１０４条の罪、', null, st);
+  eq('前の段落の法律名を持ち回る（state）', find('同法第１９０条の罪', null, st), ['刑法190条']);
+  find('児童福祉法の定め。', null, st);
+  eq('前の段落が別の法律なら、それで読む（拾わない）', find('同法第２８条', null, st), []);
+  eq('法律名が前に無い「同法」は、科目があっても拾わない', find('同法第７０９条', '民法'), []);
+  eq('ほかの法律名のすぐ後の条番号は、科目から推さない', find('老人福祉法第１１条と第７０９条', '民法'), ['民法709条']);
+  eq('読点・「及び」などで続く条番号は、前の条文の法律',
+    find('刑事訴訟法第２２５条第１項、第１６８条第１項。刑法第２０４条，第２０８条及び第２２２条'),
+    ['刑事訴訟法225条第1項', '刑事訴訟法168条第1項', '刑法204条', '刑法208条', '刑法222条']);
+  eq('科目があっても、続く条番号は前の条文の法律', find('民事執行法第１８８条、第９３条', '民法'), ['民事執行法188条', '民事執行法93条']);
+  eq('ほかの法律（拾わなかった条番号）に続く条番号も拾わない', find('老人福祉法第１０条の４第１項若しくは第１１条第１項', '民法'), []);
+  eq('区切りの語でなければ続きとみない', find('民法第１条の趣旨から第２条', null), ['民法1条']);
+  eq('旧法に続く条番号にも旧法の印', app('lawrefFindRefs')('旧民法第１条、第２条', null).map(r => r.old), [true, true]);
+}
+
+console.log('\n■ 条文の表示（項の番号が原文に無い法律）');
+{
+  const body = app('lawrefArticleBodyHtml');
+  const art = { title: '第二百十八条', paras: [1, 2, 3, 4, 5].map(n => ({ num: n, label: '', text: '第' + n + '項の文。', items: [] })) };
+  const html = body(art, 5);
+  check('第2項から丸数字を付ける（第1項には付けない）', html.includes('lawRefParaNumAuto" title="第2項') && html.includes('>②<') && html.includes('>⑤<') && !html.includes('>①<'), html);
+  check('指定した項に「第5項」の札を付けて強調する', /lawRefParaHit" data-para="5"><span class="lawRefParaNum lawRefParaNumAuto"[^>]*>⑤<\/span><span class="lawRefParaHitTag">第5項<\/span>/.test(html), html);
+  check('原文に番号があれば丸数字は付けない', !body({ paras: [{ num: 1, label: '', text: 'あ', items: [] }, { num: 2, label: '２', text: 'い', items: [] }] }, null).includes('lawRefParaNumAuto'));
+  check('1項だけの条には付けない', !body({ paras: [{ num: 1, label: '', text: 'あ', items: [] }] }, 1).includes('lawRefParaNumAuto'));
+  check('21項以上は（21）', app('lawrefAutoParaLabel')(21) === '（21）' && app('lawrefAutoParaLabel')(20) === '⑳');
+  check('指定の項が無ければ、そう書く', body(art, 9).includes('この条に第9項はありません（今の条文は第5項まで'), body(art, 9));
+  check('指定の項があれば、その注意は出さない', !html.includes('lawRefParaMissing'));
+}
+
 console.log('\n■ 条文の表示（項・号）');
 {
   const html = app('lawrefArticleBodyHtml')({
@@ -1551,6 +1594,11 @@ console.log('\n■ 出題趣旨の条文・判例：読み取り・索引・照�
   const arts = rf('examRefsFindArticles')('民法第４２４条の５と、同法第１７８条。会社法第８３１条第１項、旧民法第１条、法第３条、本件条例第３２条')
     .map(a => a.lid + a.num + (a.branch ? '-' + a.branch : ''));
   eq('条文：法律名つき・「同法」は直前の法律、旧法・法律名なし・条例は数えない', arts, ['minpou424-5', 'minpou178', 'kaishahou831']);
+  const arts2 = rf('examRefsFindArticles')('老人福祉法第１１条の措置。同法第１２条の２で、行政手続法の適用除外が定められ…同法第１１条第１項。刑法第１０４条、同法第１９０条')
+    .map(a => a.lid + a.num);
+  eq('条文：ほかの法律・迷う「同法」は数えない（リンクと同じ読み方）', arts2, ['keiho104', 'keiho190']);
+  const arts3 = rf('examRefsFindArticles')('民法第１９２条，第１９３条。旧民法第１条、第２条').map(a => a.lid + a.num);
+  eq('条文：続けて並んだ条番号も数え、旧法の分は数えない', arts3, ['minpou192', 'minpou193']);
   // 索引づくり：出題趣旨だけを数え、同じ段落の重なりは1回
   const idx = rf('examRefsBuildIndex')([{ code: 'shiho', year: 5, data: { subjects: { 民法: {
     shushi: { paras: ['民法第７０９条と民法第７０９条。最判昭和４４年９月１２日判例時報５７２号２５頁', '同じ判例（最判昭和４４年９月１２日）'] },

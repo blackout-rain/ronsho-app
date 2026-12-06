@@ -114,34 +114,19 @@ function examRefsCaseOfText() {
   return null;
 }
 
-// --- 条文の参照（法律名つきだけ）。「同法第…条」は、同じ段落で直前に出た法律名で読む ---
+// --- 条文の参照（法律名つきだけ）。「同法第…条」は、同じ段落で前に出た法律名で読み、「民法第１９２条，第１９３条」の
+// 2つ目はその前の条番号の法律で読む（lawrefFindRefs と同じ読み方。直前が「老人福祉法」のようなほかの法律や、
+// どの法律か迷うときは数えない） ---
 function examRefsFindArticles(text) {
   if (typeof lawrefFindRefs !== 'function') return [];
   const src = String(text || '');
   const out = [];
   lawrefFindRefs(src, null).forEach(r => {
-    // 「旧民法」「改正前民法」の条番号は今の条文と違うので数えない
-    if (/(旧|改正前の?)$/.test(src.slice(Math.max(0, r.index - 4), r.index))) return;
+    // 「旧民法」「改正前民法」の条番号（続けて並んだ分も）は今の条文と違うので数えない
+    if (r.old) return;
     out.push({ index: r.index, lid: r.lid, num: r.num, branch: r.branch });
   });
-  const lawRe = new RegExp(LAWREF_ALIAS_PATTERN, 'g');
-  const mentions = [];
-  let m;
-  while ((m = lawRe.exec(src)) !== null) {
-    if (/(旧|改正前の?)$/.test(src.slice(Math.max(0, m.index - 4), m.index))) continue;
-    mentions.push({ index: m.index, lid: LAWREF_ALIAS_TO_LID[m[0]] });
-  }
-  const sameRe = new RegExp('同法第?(' + LAWREF_NUM_PATTERN + ')条(?:の(' + LAWREF_NUM_PATTERN + '))?', 'g');
-  while ((m = sameRe.exec(src)) !== null) {
-    const before = mentions.filter(x => x.index < m.index);
-    if (before.length === 0) continue;
-    const num = lawrefParseNum(m[1]);
-    const branch = m[2] ? lawrefParseNum(m[2]) : null;
-    if (!Number.isFinite(num) || num < 1 || num > 2000) continue;
-    if (m[2] && !(branch >= 1 && branch <= 99)) continue;
-    out.push({ index: m.index, lid: before[before.length - 1].lid, num: num, branch: branch });
-  }
-  return out.sort((a, b) => a.index - b.index);
+  return out;
 }
 function examRefsArticleKey(lid, num, branch) {
   return lid + '|' + num + (branch ? '-' + branch : '');

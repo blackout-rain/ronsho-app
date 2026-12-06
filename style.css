@@ -1976,6 +1976,12 @@ html { scrollbar-gutter: stable; }
 .lawRefPara { margin-bottom: 4px; }
 .lawRefParaNum { font-weight: 700; margin-right: 4px; }
 .lawRefParaHit { background: rgba(255, 213, 79, 0.28); border-radius: 4px; padding: 0 4px; }
+.lawRefParaMissing { margin-bottom: 6px; padding: 4px 8px; border-radius: 6px; background: #fff4e5; color: #8a4b00; font-size: 12px; }
+.lawRefParaNumAuto { font-weight: 400; color: #64748b; }
+.lawRefParaHitTag {
+  display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 9px;
+  background: #f59e0b; color: #fff; font-size: 11px; font-weight: 700; line-height: 1.7; vertical-align: 1px;
+}
 .lawRefItem { margin-bottom: 2px; padding-left: 1.2em; }
 .lawRefItemDepth2 { padding-left: 2.4em; }
 .lawRefItemDepth3 { padding-left: 3.6em; }
