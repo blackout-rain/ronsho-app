@@ -1106,6 +1106,19 @@ console.log('\n■ 過去問の資料：表示・色分け・読んだ印・論�
     check('1列で読むときは幅をおさえて中央に置く', /\.examDocReadCol \{[^}]*max-width: 700px[^}]*margin: 0 auto/.test(css));
     check('3列で並べるときは幅をおさえない（読む列の中に入れない）', /if \(!side\) html = '<div class="examDocReadCol">'/.test(read('js/exam-docs.js')));
   }
+  {
+    // 横のスワイプで資料を切り替える（v34.13）
+    const sw = ex('examDocsSwipeKind');
+    const all = ['mondai', 'shushi', 'jikkan'];
+    eq('左へなぞると次の資料（問題→出題趣旨→採点実感）', [sw('mondai', -80, 5, 200, all), sw('shushi', -80, 5, 200, all)], ['shushi', 'jikkan']);
+    eq('右へなぞると前の資料', [sw('jikkan', 80, -5, 200, all), sw('shushi', 80, 0, 200, all)], ['shushi', 'mondai']);
+    eq('端では止まる（ぐるっと回らない）', [sw('jikkan', -80, 0, 200, all), sw('mondai', 80, 0, 200, all)], [null, null]);
+    eq('短い・縦に長い・ゆっくりの動きは切り替えない', [sw('mondai', -40, 0, 200, all), sw('mondai', -80, 60, 200, all), sw('mondai', -80, 0, 1500, all)], [null, null, null]);
+    eq('資料の入っていないタブは飛ばす（予備試験の採点実感・未公表の出題趣旨）', [sw('shushi', -80, 0, 200, ['mondai', 'shushi']), sw('mondai', -80, 0, 200, ['mondai', 'jikkan']), sw('jikkan', 80, 0, 200, ['mondai', 'jikkan'])], [null, 'jikkan', 'mondai']);
+    eq('タブが無い（3つ並べて読む）ときは切り替えない', sw('mondai', -80, 0, 200, []), null);
+    const ign = ex('EXAM_DOCS_SWIPE_IGNORE');
+    check('ボタン・入力欄・リンク・横に送れる表の上から始めたスワイプは切り替えない', ['button', 'select', 'input', '.lawRef', '.examDocTableWrap'].every(x => ign.split(/,\s*/).includes(x)));
+  }
   eq('ファイル名', [ex('examDocsFileName("新司法試験", 7)'), ex('examDocsFileName("予備試験", 1)')], ['shiho-R7.json', 'yobi-R1.json']);
   eq('科目があるか（予備試験の労働法は令和4年から、実務基礎は予備試験だけ）',
     [ex('examDocsSubjectApplies("予備試験", "労働法", 3)'), ex('examDocsSubjectApplies("予備試験", "労働法", 4)'), ex('examDocsSubjectApplies("新司法試験", "実務基礎民事", 7)')], [false, true, false]);
