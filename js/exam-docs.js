@@ -673,11 +673,61 @@ function examDocsWide() {
   return typeof window !== 'undefined' && window.innerWidth >= 900;
 }
 
+// --- 横のスワイプで資料を切り替える（v34.13） ---
+// タブで読むときだけ。左へなぞる＝次（問題→出題趣旨→採点実感）、右へなぞる＝前。端では止まる（ぐるっと回らない）。
+// 資料の入っていないタブ（予備試験の採点実感・未公表の資料）は飛ばす。解答中で閉じている資料（🔒）には移る（タブを押したときと同じ）。
+// 縦のスクロール・なぞって文を選ぶ操作・ゆっくりした指の動きは、切り替えとみなさない。
+const EXAM_DOCS_SWIPE_MIN_PX = 60;       // 横にこれだけ動いたら
+const EXAM_DOCS_SWIPE_MAX_RATIO = 0.6;   // 縦の動きが横の 0.6 倍を超えたらスクロールとみなす
+const EXAM_DOCS_SWIPE_MAX_MS = 800;      // これより長くかかった動きは、文を選ぶ・読む指の動きとみなす
+// current：今の資料。dx・dy：指の動き（右・下が正）。ms：かかった時間。available：移れる資料の id（省くと全部）
+// 移る先の資料の id を返す。切り替えないときは null
+function examDocsSwipeKind(current, dx, dy, ms, available) {
+  if (!(Math.abs(dx) >= EXAM_DOCS_SWIPE_MIN_PX)) return null;
+  if (Math.abs(dy) > Math.abs(dx) * EXAM_DOCS_SWIPE_MAX_RATIO) return null;
+  if (ms != null && ms > EXAM_DOCS_SWIPE_MAX_MS) return null;
+  const ids = EXAM_DOCS_KINDS.map(k => k.id).filter(id => id === current || !available || available.includes(id));
+  const i = ids.indexOf(current);
+  if (i < 0) return null;
+  return ids[dx < 0 ? i + 1 : i - 1] || null;
+}
+// スワイプを始めても切り替えない場所（ボタン・入力欄・リンク・横に送れる表）
+const EXAM_DOCS_SWIPE_IGNORE = 'button, a, input, select, textarea, label, [contenteditable="true"], .lawRef, .examDocTableWrap, .examDocSide';
+// 今の画面で、スワイプで移れる資料（タブで読んでいて、資料が入っているもの）
+function examDocsSwipeAvailable(view) {
+  if (!view || !view.querySelectorAll) return [];
+  return Array.from(view.querySelectorAll('.examDocKindTab')).filter(b => !b.classList.contains('missing')).map(b => b.dataset.kind);
+}
+function examDocsSwipeTo(kind, dir) {
+  const st = examDocsState;
+  if (!st.open || !kind || kind === st.kind) return;
+  st.kind = kind;
+  st.message = '';
+  st.swipeDir = dir;
+  renderExamDocs();
+}
+// 切り替えたら、新しい資料の頭（タブ）が見えるところまで戻し、横から入ってくる動きを付ける
+function examDocsAfterSwipe(view, dir) {
+  if (!dir || !view || !view.querySelector) return;
+  const panel = view.querySelector('.examDocPanel');
+  if (panel && panel.classList) panel.classList.add(dir === 'next' ? 'examDocSwipeNext' : 'examDocSwipePrev');
+  const tabs = view.querySelector('.examDocKindTabs');
+  if (tabs && tabs.getBoundingClientRect && typeof window !== 'undefined' && window.scrollBy) {
+    const sticky = view.querySelector('.examDocPracticeRun, .examDocPracticeOther');
+    const top = (sticky && sticky.getBoundingClientRect ? sticky.getBoundingClientRect().bottom : 0) + 8;
+    const r = tabs.getBoundingClientRect();
+    if (r.top < top) window.scrollBy(0, r.top - top);
+  }
+}
+
 async function renderExamDocs() {
   const els = examDocsEls();
   if (!els.view || !examDocsState.open) return;
   const seq = ++examDocsRenderSeq;
   const st = examDocsState;
+  // スワイプで切り替えたときの向き（描き終えたら動きを付ける。描けなかったときに次の描き直しへ持ち越さない）
+  const swipeDir = st.swipeDir;
+  st.swipeDir = null;
   // 色分けを直す文を選んでいたら閉じる（描き直すと、選んだ文の印も、どの資料の文かも変わりうるため）
   if (typeof examHlHideBar === 'function') examHlHideBar();
   const prevScroll = els.view.dataset.renderedFor === examDocsRenderKey() ? examDocsPanelScrolls(els.view) : null;
@@ -740,6 +790,8 @@ async function renderExamDocs() {
       return '<button type="button" class="examDocKindTab' + (k.id === st.kind ? ' active' : '') + (has ? '' : ' missing') + '" data-act="kind" data-kind="' + k.id + '">'
         + k.icon + ' ' + k.label + (lock ? ' 🔒' : read ? ' ✔' : '') + '</button>';
     }).join('');
+    // 指で触る端末だけに出す（CSS の hover: none）
+    html += '<span class="examDocSwipeHint">← 左右になぞって切り替え →</span>';
   }
   if (examDocsWide()) {
     html += '<button type="button" class="examDocLayoutBtn" data-act="layout">' + (side ? '▤ タブで切り替える' : '▥ 3つ並べて読む') + '</button>';
@@ -765,6 +817,7 @@ async function renderExamDocs() {
   }
   els.view.dataset.renderedFor = examDocsRenderKey();
   if (prevScroll) examDocsRestoreScrolls(els.view, prevScroll);
+  if (!side) examDocsAfterSwipe(els.view, swipeDir);
   // 出題趣旨の一覧（条文・判例）から開いたときは、その段落まで送って目印を付ける
   if (st.focusPara != null) {
     const pi = st.focusPara;
@@ -1153,6 +1206,33 @@ function initExamDocsFeature() {
     const el = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
     if (el) examDocsHandleChange(el);
   });
+  // 横のスワイプで問題・出題趣旨・採点実感を切り替える（v34.13）。指（タッチ）だけ。
+  // スクロールを止めないよう passive で見るだけにし、指を離したときに判定する。
+  // 指が取り消された（cancel）ときは touchend が来ないので、次の touchstart で必ず初めからにする（touchcancel は使わない）
+  let swipe = null;
+  els.view.addEventListener('touchstart', (e) => {
+    swipe = null;
+    if (!examDocsState.open || examDocsState.year == null || !e.touches || e.touches.length !== 1) return;
+    const t = e.target;
+    if (t && t.closest && t.closest(EXAM_DOCS_SWIPE_IGNORE)) return;
+    swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() };
+  }, { passive: true });
+  els.view.addEventListener('touchmove', (e) => {
+    // 2本目の指が乗った（拡大・縮小）ら、切り替えない
+    if (swipe && e.touches && e.touches.length !== 1) swipe = null;
+  }, { passive: true });
+  els.view.addEventListener('touchend', (e) => {
+    const s0 = swipe;
+    swipe = null;
+    if (!s0 || !e.changedTouches || !e.changedTouches[0]) return;
+    // なぞって文を選んでいる（マーカー・色分けの手直し）ときは切り替えない
+    const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed && String(sel).trim()) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - s0.x;
+    const kind = examDocsSwipeKind(examDocsState.kind, dx, t.clientY - s0.y, Date.now() - s0.at, examDocsSwipeAvailable(els.view));
+    if (kind) examDocsSwipeTo(kind, dx < 0 ? 'next' : 'prev');
+  }, { passive: true });
   if (els.sheet && els.sheet.addEventListener) {
     els.sheet.addEventListener('click', (e) => {
       if (e.target === els.sheet) { closeExamDocSheet(); return; }

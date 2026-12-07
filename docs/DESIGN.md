@@ -72,6 +72,8 @@
 - 表のマスの長押しは、`js/exam-docs.js` が捕捉段階の click で止める（past-exam.js の「マスを押したら記録」より先に効かせるため）。
 - 条文リンクは法律名つきの参照だけに付ける（`linkifyLawRefs(html, null)`）。試験の文には「本件条例第３２条」のような架空の法令が多いため。
 
+- 横のスワイプ（v34.13〜）：タブで読むとき、`#examDocView` の touchstart/touchend（passive）で左＝次・右＝前（`examDocsSwipeKind`。横60px以上・縦は横の0.6倍まで・800ms以内）。移れるのは `.missing` でないタブだけ。`EXAM_DOCS_SWIPE_IGNORE`（ボタン・リンク・`.lawRef`・横に送れる表など）から始めた動き・文を選んでいるとき（マーカー・色分けの手直しのなぞり）は切り替えない。`touchcancel` は使わない（マスの長押しの決まりをテストがファイル全体で見ている）。
+
 - 段落の頭の字下げ（v34.0〜）：ふつうの文で始まる段落だけ1字下げる（`examDocsParaIndent`・`EXAM_DOCS_NO_INDENT_RE`。番号・記号・括弧・「ア　」・話し手「甲：」で始まる段落と見出しは下げない）。CSSの `text-indent` で下げるので、文そのものに空白は入れない（マーカーの位置がずれないように）。
 
 ## 6. 過去問の資料のマーカー（js/exam-marks.js、v34.0〜）

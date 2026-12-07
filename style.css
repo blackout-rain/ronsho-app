@@ -2119,6 +2119,14 @@ html { scrollbar-gutter: stable; }
 .examDocKindTab.missing { opacity: 0.55; }
 .examDocLayoutBtn { margin-left: auto; font-size: 12px; padding: 5px 10px; border-radius: 999px; }
 .examDocSide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+/* 横のスワイプで資料を切り替えたとき、横から入ってくる（v34.13） */
+.examDocSwipeHint { display: none; font-size: 11px; color: var(--text-secondary); padding: 0 6px; }
+@media (hover: none) and (pointer: coarse) { .examDocSwipeHint { display: inline; } }
+.examDocPanel.examDocSwipeNext { animation: examDocSwipeNext 0.18s ease-out; }
+.examDocPanel.examDocSwipePrev { animation: examDocSwipePrev 0.18s ease-out; }
+@keyframes examDocSwipeNext { from { transform: translateX(36px); opacity: 0.3; } to { transform: none; opacity: 1; } }
+@keyframes examDocSwipePrev { from { transform: translateX(-36px); opacity: 0.3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .examDocPanel.examDocSwipeNext, .examDocPanel.examDocSwipePrev { animation: none; } }
 .examDocSide .examDocPanel { max-height: 78vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 .examDocPanel { min-width: 0; }
 .examDocPanelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
