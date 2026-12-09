@@ -1,5 +1,5 @@
 /* ▼▼▼ 過去問の資料のマーカー（js/exam-marks.js、v34.0〜） ▼▼▼ */
-// 問題・出題趣旨・採点実感の文に、3色（黄・青・ピンク）のマーカーを引く。
+// 問題・出題趣旨・採点実感の文に、3色（黄・青・ピンク）のマーカーを引く。出題趣旨だけは4色目の「加点事由」（緑、v34.15）も引ける。
 // 引き方：
 //   ① 文字をなぞって選ぶ → 画面の下に出る色のボタン（「消す」で、選んだところのマーカーを消す）
 //   ② 「文をタップで引く」をオンにして文を押す → その文（。まで）全体に引く。同じ色で引いてある文を押すと消す
@@ -7,16 +7,26 @@
 // 「引いたところ」の一覧（年度・科目ごと）から、その場所へ飛べる。
 //
 // 保存：ronshoExamMarksV1（他の端末にも同期・手動バックアップの対象）
-//   形：{ "新司法試験|7|民法|shushi": [ { p: 段落の番号, s: 始まり, e: 終わり（その字は含まない）, c: 'y'|'b'|'p', t: 引いた文 } ] }
+//   形：{ "新司法試験|7|民法|shushi": [ { p: 段落の番号, s: 始まり, e: 終わり（その字は含まない）, c: 'y'|'b'|'p'|'g'（加点事由）, t: 引いた文 } ] }
 //   位置は段落の文字の位置。資料を作り直して文がずれたときのため、引いた文（t）も持ち、
 //   位置の文が t と違えば、同じ段落→ほかの段落の順に t を探し直す（見つからなければ一覧にだけ出す）。
 const EXAM_MARKS_KEY = 'ronshoExamMarksV1';
+// kinds があれば、その資料でだけ引ける色（加点事由は出題趣旨だけ。v34.15）
 const EXAM_MARK_COLORS = [
   { id: 'y', label: '黄' },
   { id: 'b', label: '青' },
-  { id: 'p', label: 'ピンク' }
+  { id: 'p', label: 'ピンク' },
+  { id: 'g', label: '加点事由', kinds: ['shushi'] }
 ];
-function examMarksColorOk(c) { return c === 'y' || c === 'b' || c === 'p'; }
+function examMarksColorOk(c) { return EXAM_MARK_COLORS.some(x => x.id === c); }
+// 資料（kind）で引ける色。kind が無ければ全部
+function examMarksColorsFor(kind) {
+  return EXAM_MARK_COLORS.filter(x => !x.kinds || !kind || x.kinds.indexOf(kind) >= 0);
+}
+// その資料で実際に引く色：選んでいる色が引けない資料（加点事由を選んで問題を押したなど）では黄
+function examMarksColorIn(c, kind) {
+  return examMarksColorsFor(kind).some(x => x.id === c) ? c : 'y';
+}
 function examMarksColorLabel(c) {
   const f = EXAM_MARK_COLORS.find(x => x.id === c);
   return f ? f.label : '';
@@ -206,15 +216,23 @@ function examMarksSaveList(store, list) {
   else delete store.map[store.key];
   saveExamMarks(store.map);
 }
-function examMarksToolsHtml(view) {
+// kinds：いま見えている資料（タブなら1つ、3つ並べるときは全部）。その資料で引ける色のボタンだけ出す
+function examMarksToolsHtml(view, kinds) {
   const v = view || loadExamDocsView();
+  const ks = Array.isArray(kinds) && kinds.length > 0 ? kinds : null;
+  const colors = EXAM_MARK_COLORS.filter(c => !c.kinds || !ks || ks.some(k => c.kinds.indexOf(k) >= 0));
+  // タブで1つの資料を見ているときは、その資料で実際に引く色を選んでいる色として見せる
+  const cur = ks && ks.length === 1 ? examMarksColorIn(v.mkColor, ks[0]) : v.mkColor;
+  const only = c => c.kinds && ks && ks.length > 1 ? '（' + c.kinds.map(k => (EXAM_DOCS_KINDS.find(x => x.id === k) || { label: k }).label).join('・') + '）' : '';
+  const curDef = EXAM_MARK_COLORS.find(x => x.id === cur);
   return '<div class="examMarkTools">'
     + '<span class="examMarkToolsLabel">🖍 マーカー</span>'
-    + '<span class="examMarkColors">' + EXAM_MARK_COLORS.map(c =>
-      '<button type="button" class="examMarkColorBtn examMark-' + c.id + (v.mkColor === c.id ? ' active' : '') + '" data-act="mkColor" data-c="' + c.id + '" aria-pressed="' + (v.mkColor === c.id) + '">' + c.label + '</button>').join('') + '</span>'
+    + '<span class="examMarkColors">' + colors.map(c =>
+      '<button type="button" class="examMarkColorBtn examMark-' + c.id + (cur === c.id ? ' active' : '') + '" data-act="mkColor" data-c="' + c.id + '" aria-pressed="' + (cur === c.id) + '">' + c.label + only(c) + '</button>').join('') + '</span>'
     + '<label class="examMarkTapToggle"><input type="checkbox" data-act="mkTap"' + (v.mkTap ? ' checked' : '') + '> 文をタップで引く</label>'
     + '<span class="examMarkHint">' + (v.mkTap
-      ? '文を押すと、その文に' + examMarksColorLabel(v.mkColor) + 'のマーカー（同じ色の文をもう一度押すと消す）'
+      ? '文を押すと、その文に' + examMarksColorLabel(cur) + 'のマーカー（同じ色の文をもう一度押すと消す）'
+        + (curDef && curDef.kinds && ks && ks.length > 1 ? '。' + curDef.label + 'は出題趣旨だけで、ほかの資料では黄' : '')
       : '文字をなぞって選ぶと、下に色のボタンが出ます。引いたマーカーを押すと色を変える・消す')
     + '</span></div>';
 }
@@ -237,7 +255,8 @@ function examMarksListHtml(st, subjData, locked) {
   if (!open) return html + '</div>';
   if (total === 0) return html + '<div class="examMarkListNote">この年度・科目では、まだマーカーを引いていません。</div></div>';
   groups.forEach(g => {
-    html += '<div class="examMarkListKind" data-kind="' + g.kind.id + '">' + g.kind.icon + ' ' + g.kind.label + '（' + g.rs.length + '件）</div>';
+    const nPlus = g.rs.filter(r => r.c === 'g').length;
+    html += '<div class="examMarkListKind" data-kind="' + g.kind.id + '">' + g.kind.icon + ' ' + g.kind.label + '（' + g.rs.length + '件' + (nPlus > 0 && !g.hidden ? '・うち加点事由 ' + nPlus + '件' : '') + '）</div>';
     if (g.hidden) {
       html += '<div class="examMarkListNote">解き終えるまで隠しています。</div>';
       return;
@@ -246,6 +265,7 @@ function examMarksListHtml(st, subjData, locked) {
       const armed = st.mkDelArmed === g.kind.id + ':' + r.i;
       return '<div class="examMarkItem">'
         + '<button type="button" class="examMarkItemGo" data-act="mkGo" data-kind="' + g.kind.id + '" data-mi="' + r.i + '"' + (r.p == null ? ' disabled' : '') + '>'
+        + (r.c === 'g' ? '<span class="examMarkTag">加点事由</span>' : '')
         + '<mark class="examMark examMark-' + r.c + '">' + escapeHtml(examMarksSnippet(r.t)) + '</mark>'
         + (r.p == null ? '<span class="examMarkLost">（資料が作り直されて、場所が見つかりません）</span>' : '') + '</button>'
         + '<button type="button" class="examMarkItemDel' + (armed ? ' armed' : '') + '" data-act="mkDel" data-kind="' + g.kind.id + '" data-mi="' + r.i + '" title="このマーカーを消す">' + (armed ? '消す？' : '✕') + '</button>'
@@ -402,13 +422,14 @@ function examMarksShowBar(mode) {
   examMarksUi.mode = mode;
   if (examMarksUi.hideTimer) { clearTimeout(examMarksUi.hideTimer); examMarksUi.hideTimer = null; }
   let current = '';
+  const kind = mode === 'edit' ? examMarksUi.editing && examMarksUi.editing.kind : examMarksUi.pending && examMarksUi.pending.kind;
   if (mode === 'edit' && examMarksUi.editing) {
     const store = examMarksStoreFor(examMarksUi.editing.kind);
     const m = store.list[examMarksUi.editing.mi];
     current = m ? m.c : '';
   }
   bar.innerHTML = '<span class="examMarkBarLabel">🖍<span class="examMarkBarText"> ' + (mode === 'edit' ? 'このマーカー' : '選んだところに') + '</span></span>'
-    + EXAM_MARK_COLORS.map(c => '<button type="button" class="examMarkBarBtn examMark-' + c.id + (current === c.id ? ' active' : '') + '" data-mk="color" data-c="' + c.id + '">' + c.label + '</button>').join('')
+    + examMarksColorsFor(kind).map(c => '<button type="button" class="examMarkBarBtn examMark-' + c.id + (current === c.id ? ' active' : '') + '" data-mk="color" data-c="' + c.id + '">' + c.label + '</button>').join('')
     + '<button type="button" class="examMarkBarBtn examMarkBarErase" data-mk="erase">消す</button>'
     + '<button type="button" class="examMarkBarClose" data-mk="close" aria-label="閉じる">✕</button>';
   bar.classList.add('show');
@@ -424,8 +445,11 @@ function examMarksHideBar() {
 }
 function examMarksBarAction(what, color) {
   if (what === 'close') { examMarksClearSelection(); examMarksHideBar(); return; }
-  const c = what === 'color' && examMarksColorOk(color) ? color : null;
   if (what !== 'color' && what !== 'erase') return;
+  const kind = examMarksUi.mode === 'edit' ? examMarksUi.editing && examMarksUi.editing.kind : examMarksUi.pending && examMarksUi.pending.kind;
+  // その資料で引けない色（出題趣旨のほかで加点事由）は引かない
+  if (what === 'color' && !examMarksColorsFor(kind).some(x => x.id === color)) return;
+  const c = what === 'color' ? color : null;
   if (examMarksUi.mode === 'sel' && examMarksUi.pending) {
     const pend = examMarksUi.pending;
     const store = examMarksStoreFor(pend.kind);
@@ -472,7 +496,7 @@ function examMarksHandleBodyClick(e) {
     const off = examMarksCaretOffset(pEl, e.clientX, e.clientY);
     if (off == null) return false;
     const store = examMarksStoreFor(kind);
-    const res = examMarksToggleSentence(store.paras, store.list, Number(pEl.dataset.pi), off, view.mkColor);
+    const res = examMarksToggleSentence(store.paras, store.list, Number(pEl.dataset.pi), off, examMarksColorIn(view.mkColor, kind));
     if (!res.changed) return false;
     examMarksSaveList(store, res.list);
     examMarksHideBar();
