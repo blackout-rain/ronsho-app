@@ -1,5 +1,5 @@
 /* ▼▼▼ 過去問の資料のマーカー（js/exam-marks.js、v34.0〜） ▼▼▼ */
-// 問題・出題趣旨・採点実感の文に、3色（黄・青・ピンク）のマーカーを引く。出題趣旨だけは4色目の「加点事由」（緑、v34.15）も引ける。
+// 問題・出題趣旨・採点実感の文に、3色（黄・青・ピンク）のマーカーを引く。採点実感だけは4色目の「加点事由」（v34.15〜。v34.17 で出題趣旨から採点実感へ、色は緑から紫へ）も引ける。
 // 引き方：
 //   ① 文字をなぞって選ぶ → 画面の下に出る色のボタン（「消す」で、選んだところのマーカーを消す）
 //   ② 「文をタップで引く」をオンにして文を押す → その文（。まで）全体に引く。同じ色で引いてある文を押すと消す
@@ -7,16 +7,16 @@
 // 「引いたところ」の一覧（年度・科目ごと）から、その場所へ飛べる。
 //
 // 保存：ronshoExamMarksV1（他の端末にも同期・手動バックアップの対象）
-//   形：{ "新司法試験|7|民法|shushi": [ { p: 段落の番号, s: 始まり, e: 終わり（その字は含まない）, c: 'y'|'b'|'p'|'g'（加点事由）, t: 引いた文 } ] }
+//   形：{ "新司法試験|7|民法|jikkan": [ { p: 段落の番号, s: 始まり, e: 終わり（その字は含まない）, c: 'y'|'b'|'p'|'g'（加点事由）, t: 引いた文 } ] }
 //   位置は段落の文字の位置。資料を作り直して文がずれたときのため、引いた文（t）も持ち、
 //   位置の文が t と違えば、同じ段落→ほかの段落の順に t を探し直す（見つからなければ一覧にだけ出す）。
 const EXAM_MARKS_KEY = 'ronshoExamMarksV1';
-// kinds があれば、その資料でだけ引ける色（加点事由は出題趣旨だけ。v34.15）
+// kinds があれば、その資料でだけ引ける色（加点事由は採点実感だけ。v34.17〜。v34.15・v34.16 は出題趣旨だった）
 const EXAM_MARK_COLORS = [
   { id: 'y', label: '黄' },
   { id: 'b', label: '青' },
   { id: 'p', label: 'ピンク' },
-  { id: 'g', label: '加点事由', kinds: ['shushi'] }
+  { id: 'g', label: '加点事由', kinds: ['jikkan'] }
 ];
 function examMarksColorOk(c) { return EXAM_MARK_COLORS.some(x => x.id === c); }
 // 資料（kind）で引ける色。kind が無ければ全部
@@ -232,7 +232,7 @@ function examMarksToolsHtml(view, kinds) {
     + '<label class="examMarkTapToggle"><input type="checkbox" data-act="mkTap"' + (v.mkTap ? ' checked' : '') + '> 文をタップで引く</label>'
     + '<span class="examMarkHint">' + (v.mkTap
       ? '文を押すと、その文に' + examMarksColorLabel(cur) + 'のマーカー（同じ色の文をもう一度押すと消す）'
-        + (curDef && curDef.kinds && ks && ks.length > 1 ? '。' + curDef.label + 'は出題趣旨だけで、ほかの資料では黄' : '')
+        + (curDef && curDef.kinds && ks && ks.length > 1 ? '。' + curDef.label + 'は' + only(curDef).slice(1, -1) + 'だけで、ほかの資料では黄' : '')
       : '文字をなぞって選ぶと、下に色のボタンが出ます。引いたマーカーを押すと色を変える・消す')
     + '</span></div>';
 }
@@ -447,7 +447,7 @@ function examMarksBarAction(what, color) {
   if (what === 'close') { examMarksClearSelection(); examMarksHideBar(); return; }
   if (what !== 'color' && what !== 'erase') return;
   const kind = examMarksUi.mode === 'edit' ? examMarksUi.editing && examMarksUi.editing.kind : examMarksUi.pending && examMarksUi.pending.kind;
-  // その資料で引けない色（出題趣旨のほかで加点事由）は引かない
+  // その資料で引けない色（採点実感のほかで加点事由）は引かない
   if (what === 'color' && !examMarksColorsFor(kind).some(x => x.id === color)) return;
   const c = what === 'color' ? color : null;
   if (examMarksUi.mode === 'sel' && examMarksUi.pending) {

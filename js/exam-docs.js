@@ -434,7 +434,7 @@ function loadExamDocsView() {
     if (v && typeof v.hl === 'boolean') d.hl = v.hl;
     if (v && (v.filter === 'all' || v.filter === 'bad' || v.filter === 'good')) d.filter = v.filter;
     if (v && Number.isInteger(v.minutes) && v.minutes >= 1 && v.minutes <= EXAM_DOCS_MINUTES_MAX) d.minutes = v.minutes;
-    // 'g'＝加点事由（出題趣旨だけ。v34.15）
+    // 'g'＝加点事由（採点実感だけ。v34.15〜、v34.17 で出題趣旨から採点実感へ）
     if (v && (v.mkColor === 'y' || v.mkColor === 'b' || v.mkColor === 'p' || v.mkColor === 'g')) d.mkColor = v.mkColor;
     if (v && typeof v.mkTap === 'boolean') d.mkTap = v.mkTap;
     if (v && (v.hlUnit === 'clause' || v.hlUnit === 'sent')) d.hlUnit = v.hlUnit;

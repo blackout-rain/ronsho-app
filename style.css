@@ -36,11 +36,11 @@ html {
   /* 過去問の資料（js/exam-docs.js）：採点実感の色分けと、問題・趣旨・実感の色 */
   --exam-good-bg: #c9f0d9;
   --exam-bad-bg: #ffd9d2;
-  /* 過去問の資料のマーカー（js/exam-marks.js、v34.0〜）：黄・青・ピンク・加点事由（緑。出題趣旨だけ、v34.15） */
+  /* 過去問の資料のマーカー（js/exam-marks.js、v34.0〜）：黄・青・ピンク・加点事由（紫。採点実感だけ、v34.17〜。採点実感の色分けの「良い例」の緑とまぎれないよう、緑から紫に。保存の色は g のまま） */
   --exam-mark-y: #fff06b;
   --exam-mark-b: #b8e1ff;
   --exam-mark-p: #ffc6df;
-  --exam-mark-g: #bdeeb0;
+  --exam-mark-g: #dccbff;
   --exam-q: #1d5fd1;
   --exam-s: #0f8a6a;
   --exam-k: #b4570f;
@@ -84,7 +84,7 @@ html {
     --exam-mark-y: #6b5d10;
     --exam-mark-b: #1e4d7a;
     --exam-mark-p: #6f2a4c;
-    --exam-mark-g: #2c5e24;
+    --exam-mark-g: #52407e;
     --exam-q: #7fb0ff;
     --exam-s: #4fd1aa;
     --exam-k: #f0a160;
@@ -126,7 +126,7 @@ html {
   --exam-mark-y: #6b5d10;
   --exam-mark-b: #1e4d7a;
   --exam-mark-p: #6f2a4c;
-  --exam-mark-g: #2c5e24;
+  --exam-mark-g: #52407e;
   --exam-q: #7fb0ff;
   --exam-s: #4fd1aa;
   --exam-k: #f0a160;
