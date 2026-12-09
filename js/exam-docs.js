@@ -386,6 +386,30 @@ function saveExamPractice(p) {
     else localStorage.removeItem(EXAM_PRACTICE_KEY);
   } catch (e) {}
 }
+// 残り時間（ミリ秒）。一時停止中（pausedAt あり。v34.14〜）は、止めた時点のまま進めない
+function examDocsPracticeRemaining(p, now) {
+  if (!p) return 0;
+  const t = p.pausedAt ? p.pausedAt : (now || Date.now());
+  return p.startedAt + p.minutes * 60000 - t;
+}
+// 解答の一時停止（v34.14〜）。止めた時刻を覚える（すでに止めていれば何もしない）
+function examDocsPausePractice(now) {
+  const p = loadExamPractice();
+  if (!p || p.pausedAt) return false;
+  p.pausedAt = now || Date.now();
+  saveExamPractice(p);
+  return true;
+}
+// 再開：止めていた時間だけ始めた時刻を後ろへずらす（残り時間・かかった時間に止めていた間を数えない）
+function examDocsResumePractice(now) {
+  const p = loadExamPractice();
+  if (!p || !p.pausedAt) return false;
+  const t = now || Date.now();
+  p.startedAt += Math.max(0, t - p.pausedAt);
+  delete p.pausedAt;
+  saveExamPractice(p);
+  return true;
+}
 function examDocsPracticeMatches(p, examType, year, subject) {
   return !!(p && p.examType === examType && p.year === year && p.subject === subject);
 }
@@ -583,15 +607,20 @@ function examDocsPracticeBarHtml(st, docAvailable) {
   const p = loadExamPractice();
   if (p && !examDocsPracticeMatches(p, st.examType, st.year, st.subject)) {
     return '<div class="examDocPractice examDocPracticeOther">✍ 解答中：' + escapeHtml(p.examType + ' ' + examDocsYearLabel(p.year) + ' ' + p.subject)
-      + '　<span class="examDocTimer" data-timer="1">' + examDocsFormatRemaining(p.startedAt + p.minutes * 60000 - Date.now()) + '</span>'
+      + '　<span class="examDocTimer" data-timer="1">' + examDocsFormatRemaining(examDocsPracticeRemaining(p)) + '</span>'
+      + (p.pausedAt ? '（⏸ 一時停止中）' : '')
       + '　<button type="button" class="stackBtn" data-act="practiceGo">▶ 戻る</button></div>';
   }
   if (p) {
-    const remain = p.startedAt + p.minutes * 60000 - Date.now();
-    return '<div class="examDocPractice examDocPracticeRun' + (remain < 0 ? ' examDocPracticeOver' : '') + '">'
-      + '<span class="examDocPracticeLabel">✍ 解答中</span>'
+    const remain = examDocsPracticeRemaining(p);
+    const paused = !!p.pausedAt;
+    return '<div class="examDocPractice examDocPracticeRun' + (remain < 0 ? ' examDocPracticeOver' : '') + (paused ? ' examDocPracticePaused' : '') + '">'
+      + '<span class="examDocPracticeLabel">' + (paused ? '⏸ 一時停止中' : '✍ 解答中') + '</span>'
       + '<span class="examDocTimer" data-timer="1">' + examDocsFormatRemaining(remain) + '</span>'
       + '<span class="examDocPracticeOf">／ ' + p.minutes + '分' + (remain < 0 ? '（時間です）' : '') + '</span>'
+      + (paused
+        ? '<button type="button" class="stackBtn examDocResumeBtn" data-act="practiceResume">▶ 再開</button>'
+        : '<button type="button" class="stackBtn examDocPauseBtn" data-act="practicePause">⏸ 一時停止</button>')
       + '<button type="button" class="stackBtn examDocDoneBtn" data-act="practiceDone">✅ 書き終えた（解答ログに記録）</button>'
       + '<button type="button" class="stackBtn" data-act="practiceQuit">' + (st.quitArmed ? 'もう一度押すと中止（記録しない）' : '中止') + '</button>'
       + '</div>';
@@ -979,7 +1008,8 @@ function examDocsFinishPractice() {
     const round = (computePastMatrixRounds(p.examType)[p.subject + '|R' + p.year] || 0) + 1;
     const date = examDocsTodayStr();
     upsertPastExamLogEntry(p.examType, p.subject, pastMatrixYearFullLabel(yearObj), round, date);
-    const usedMin = Math.max(1, Math.round((Date.now() - p.startedAt) / 60000));
+    // 一時停止中に「書き終えた」を押したときは、止めた時刻までを数える
+    const usedMin = Math.max(1, Math.round(((p.pausedAt || Date.now()) - p.startedAt) / 60000));
     msg = '解答ログに記録しました（' + p.examType + ' ' + examDocsYearLabel(p.year) + ' ' + p.subject + '・' + round + '回目・' + usedMin + '分）。出題趣旨・採点実感が開きました。';
     if (typeof renderPastMatrixTable === 'function') renderPastMatrixTable();
     if (typeof renderPastLogs === 'function') renderPastLogs();
@@ -995,7 +1025,7 @@ function examDocsUpdateTimer() {
     examDocsTimerId = setInterval(() => {
       const p = loadExamPractice();
       if (!p || !examDocsState.open) { clearInterval(examDocsTimerId); examDocsTimerId = null; return; }
-      const remain = p.startedAt + p.minutes * 60000 - Date.now();
+      const remain = examDocsPracticeRemaining(p);
       document.querySelectorAll('#examDocView [data-timer]').forEach(el => { el.textContent = examDocsFormatRemaining(remain); });
       const bar = document.querySelector('#examDocView .examDocPracticeRun');
       if (bar && remain < 0 && !bar.classList.contains('examDocPracticeOver')) renderExamDocs();
@@ -1103,6 +1133,13 @@ function examDocsHandleAction(el, evt) {
     renderExamDocs();
     return;
   }
+  if (act === 'practicePause' || act === 'practiceResume') {
+    if (act === 'practicePause') examDocsPausePractice(); else examDocsResumePractice();
+    st.quitArmed = false;
+    st.message = '';
+    renderExamDocs();
+    return;
+  }
   if (act === 'practiceQuit') {
     if (!st.quitArmed) { st.quitArmed = true; renderExamDocs(); return; }
     saveExamPractice(null);
@@ -1184,7 +1221,7 @@ function examDocsUpdateOpenBtn() {
   const btn = document.getElementById('examDocOpenBtn');
   if (!btn) return;
   const p = loadExamPractice();
-  btn.textContent = p ? '✍ 解答中' : '📄 資料';
+  btn.textContent = p ? (p.pausedAt ? '⏸ 解答を一時停止中' : '✍ 解答中') : '📄 資料';
   if (btn.classList) btn.classList.toggle('examDocOpenBtnRun', !!p);
 }
 function initExamDocsFeature() {

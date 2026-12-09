@@ -1085,6 +1085,30 @@ console.log('\n■ 過去問の資料：表示・色分け・読んだ印・論�
   eq('解答中でなければ何もしない', ex('examDocsFinishPractice()'), '');
   ex('localStorage.setItem("ronshoExamPracticeV1", "{壊れた")');
   eq('壊れた解答中の値は無視する', ex('loadExamPractice()'), null);
+  {
+    // 解答の一時停止（v34.14）。時刻は固定の数で渡す（今の時刻に左右されない）
+    const T = 1000000000000;
+    ex('saveExamPractice({ examType: "新司法試験", year: 7, subject: "民法", startedAt: ' + T + ', minutes: 60 })');
+    const rem = (now) => ex('examDocsPracticeRemaining(loadExamPractice(), ' + now + ')');
+    eq('止めていなければ残り時間は進む', rem(T + 10 * 60000), 50 * 60000);
+    eq('一時停止できる', ex('examDocsPausePractice(' + (T + 10 * 60000) + ')'), true);
+    eq('止めている間は残り時間が進まない', [rem(T + 10 * 60000), rem(T + 40 * 60000)], [50 * 60000, 50 * 60000]);
+    eq('止めているときにもう一度止めても何もしない（止めた時刻を変えない）', [ex('examDocsPausePractice(' + (T + 20 * 60000) + ')'), ex('loadExamPractice()').pausedAt], [false, T + 10 * 60000]);
+    const bar = ex('examDocsPracticeBarHtml')({ examType: '新司法試験', year: 7, subject: '民法' }, true);
+    check('止めている間は「一時停止中」と「▶ 再開」を出し、書き終えた・中止も残す', /⏸ 一時停止中/.test(bar) && /data-act="practiceResume"/.test(bar) && !/data-act="practicePause"/.test(bar) && /data-act="practiceDone"/.test(bar) && /data-act="practiceQuit"/.test(bar), bar);
+    const other = ex('examDocsPracticeBarHtml')({ examType: '新司法試験', year: 6, subject: '民法' }, true);
+    check('ほかの資料を開いているときも、止めていると分かる', /一時停止中/.test(other) && /practiceGo/.test(other), other);
+    eq('再開できる（止めていた30分は数えない）', [ex('examDocsResumePractice(' + (T + 40 * 60000) + ')'), ex('loadExamPractice()').pausedAt, rem(T + 40 * 60000), rem(T + 45 * 60000)], [true, undefined, 50 * 60000, 45 * 60000]);
+    eq('止めていなければ再開は何もしない', ex('examDocsResumePractice(' + (T + 50 * 60000) + ')'), false);
+    const run = ex('examDocsPracticeBarHtml')({ examType: '新司法試験', year: 7, subject: '民法' }, true);
+    check('動いている間は「⏸ 一時停止」を出す', /data-act="practicePause"/.test(run) && !/data-act="practiceResume"/.test(run) && /✍ 解答中/.test(run), run);
+    // 止めたまま書き終えた：止めた時刻までの時間を記録する
+    ex('saveExamPractice({ examType: "新司法試験", year: 7, subject: "民法", startedAt: Date.now() - 90 * 60000, pausedAt: Date.now() - 65 * 60000, minutes: 120 })');
+    const pmsg = ex('examDocsFinishPractice()');
+    check('止めたまま書き終えたら、止めた時刻までの時間を知らせる', /25分/.test(pmsg), pmsg);
+    eq('一時停止中でもない・解答中でもないときは何もしない', [ex('examDocsPausePractice()'), ex('examDocsResumePractice()')], [false, false]);
+    check('一時停止・再開のボタンを受ける', /act === 'practicePause' \|\| act === 'practiceResume'/.test(read('js/exam-docs.js')));
+  }
   // v34.0 でマーカーの色（黄）と「文をタップで引く」（オフ）を表示の好みに足した
   // v34.8 で hlUnit（色分けを直すときに文を押して選ぶ単位。既定は読点（、）まで）を足した
   eq('表示の好みの既定値（解く時間は40分・マーカーは黄・文タップはオフ・色分けの手直しは読点まで）', ex('loadExamDocsView()'), { layout: 'tabs', hl: true, filter: 'all', minutes: 40, mkColor: 'y', mkTap: false, hlUnit: 'clause' });
@@ -1597,6 +1621,42 @@ console.log('\n■ 過去問ログ：短い書き方・予・復習の欄・削�
   check('表の見出しに予・復習の列', /<th>予・復習<\/th><th>メモ<\/th><th class="pastDelCol">削除<\/th>/.test(idx));
   check('記録フォームに予・復習の選択', /id="pastPrepSelect"[\s\S]{0,200}予復習/.test(idx));
   check('表のプルダウンを替えたら（change）保存する', /addEventListener\('change'[\s\S]{0,200}\.pastPrepSelect[\s\S]{0,200}setPastExamLogPrep\(prepSel\.dataset\.key, prepSel\.value\)/.test(pastJs));
+  {
+    // 復習の下書き（v34.14）
+    pe('localStorage.clear()');
+    const L = (subject, year, round, date, prep, extra) => Object.assign({ key: '新司法試験|' + subject + '|' + year + '|' + round + '|' + date, examType: '新司法試験', subject, year, round, date, memo: '', at: 1 }, prep ? { prep } : {}, extra || {});
+    const logs = [
+      L('民法', '令和8年', 1, '2026-12-01', '予習'),
+      L('刑法', '令和8年', 1, '2026-12-02', '予習'),
+      L('刑法', 'R8', 1, '2026-12-05', '復習'),
+      L('商法', '令和8年', 1, '2026-12-03', '予習', { noReview: true }),
+      L('憲法', '令和8年', 1, '2026-12-04', '予復習'),
+      L('行政法', '令和8年', 2, '2026-12-06', '予習'),
+      L('行政法', '令和8年', 1, '2026-11-06', '復習')
+    ];
+    pe('localStorage.setItem("ronshoPastExamLogs_v1", ' + JSON.stringify(JSON.stringify(logs)) + ')');
+    const drafts = () => pe('pastExamReviewDrafts(loadPastExamLogs())').map(l => l.subject + l.round);
+    eq('予習だけのログに下書き（復習済み・予復習・✕で消したもの・別の回の復習は数えない）', drafts(), ['行政法2', '民法1']);
+    const row = pe('pastDraftRowHtml')(pe('loadPastExamLogs()')[0]);
+    check('下書きの行は解答日の入力欄・「復習」・✕を持ち、削除の列は空', /<input type="date" class="pastDraftDate" data-key="新司法試験\|民法\|令和8年\|1\|2026-12-01"/.test(row) && /pastDraftPrep">復習</.test(row) && /class="pastDraftDismiss"/.test(row) && /<td class="pastDelCol"><\/td>$/.test(row), row);
+    eq('日付でない値では記録しない', [pe('recordPastExamReviewDraft')(logs[0].key, ''), pe('recordPastExamReviewDraft')(logs[0].key, '12/8'), pe('loadPastExamLogs()').length], [false, false, 7]);
+    eq('解答日を入れると、同じ種別・科目・年度・回数の復習のログになる', pe('recordPastExamReviewDraft')(logs[0].key, '2026-12-08'), true);
+    const rev = pe('loadPastExamLogs()').find(l => l.subject === '民法' && l.date === '2026-12-08');
+    eq('足した復習のログ', rev && [rev.examType, rev.year, rev.round, rev.prep], ['新司法試験', '令和8年', 1, '復習']);
+    eq('復習を記録したら下書きは消える', drafts(), ['行政法2']);
+    eq('予習と同じ日を入れたら、予習のログを予復習にする（ログは増やさない）', [pe('recordPastExamReviewDraft')(logs[5].key, '2026-12-06'), pe('loadPastExamLogs()').length, pe('loadPastExamLogs()')[5].prep, drafts()], [true, 8, '予復習', []]);
+    eq('下書きが無いログでは記録しない', pe('recordPastExamReviewDraft')(logs[3].key, '2026-12-09'), false);
+    // ✕ で消す
+    pe('setPastExamLogPrep')(logs[5].key, '予習', 50);
+    eq('予・復習を「予習」に戻すと下書きがまた出る', drafts(), ['行政法2']);
+    eq('✕ で消せる', [pe('dismissPastExamReviewDraft')(logs[5].key, 60), drafts(), pe('loadPastExamLogs()')[5].noReview, pe('loadPastExamLogs()')[5].at], [true, [], true, 60]);
+    eq('消したものをもう一度消しても何もしない', pe('dismissPastExamReviewDraft')(logs[5].key, 70), false);
+    pe('setPastExamLogPrep')(logs[5].key, '', 80);
+    pe('setPastExamLogPrep')(logs[5].key, '予習', 90);
+    eq('予・復習を選び直したら、消した印を外して下書きを出す', [pe('loadPastExamLogs()')[5].noReview, drafts()], [undefined, ['行政法2']]);
+    check('表の解答日の入力（change）と ✕（click）を受ける', /\.pastDraftDate[\s\S]{0,200}recordPastExamReviewDraft\(draftDate\.dataset\.key, draftDate\.value\)/.test(pastJs) && /\.pastDraftDismiss[\s\S]{0,200}dismissPastExamReviewDraft\(dismissBtn\.dataset\.key\)/.test(pastJs));
+    check('下書きは件数の制限に数えず、いちばん上に出す', /pastExamReviewDrafts\(logs\)\.forEach[\s\S]{0,300}visibleLogs\.forEach/.test(pastJs));
+  }
   check('学習カレンダーにも予・復習を出す', /it\.prep \? ' ｜ ' \+ escapeHtml\(it\.prep\)/.test(studyJs));
 }
 

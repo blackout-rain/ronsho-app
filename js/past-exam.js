@@ -187,9 +187,61 @@ function setPastExamLogPrep(key, prep, now) {
   if (next === cur) return false;
   const item = { ...logs[idx], at: now || Date.now() };
   if (next) item.prep = next; else delete item.prep;
+  // 予・復習を選び直したら、復習の下書きを消した印（noReview）も外す（もう一度「予習」にしたら下書きを出す）
+  delete item.noReview;
   logs[idx] = item;
   savePastExamLogs(logs);
   return true;
+}
+
+// 復習の下書き（v34.14〜）。予・復習が「予習」だけのログには、同じ種別・科目・年度・回数の
+// 「復習」（または「予復習」）のログがまだ無ければ、表の上に下書きの行を出す。解答日を入れると
+// 復習のログになる。下書きは保存せず、ログから毎回作る（同期・バックアップにはログだけが載る）。
+// ✕ で消したら、予習のログに noReview を付ける
+function pastExamSameExam(a, b) {
+  if ((a.examType || '予備試験') !== (b.examType || '予備試験')) return false;
+  if (String(a.subject || '').trim() !== String(b.subject || '').trim()) return false;
+  if ((Number(a.round) || 1) !== (Number(b.round) || 1)) return false;
+  if (String(a.year || '').trim() === String(b.year || '').trim()) return true;
+  const ya = pastMatrixParseYear(a.year), yb = pastMatrixParseYear(b.year);
+  return !!(ya && yb && ya.era === yb.era && ya.num === yb.num);
+}
+function pastExamReviewDrafts(logs) {
+  const list = Array.isArray(logs) ? logs : [];
+  return list.filter(l => l && l.prep === '予習' && !l.noReview
+    && !list.some(o => o !== l && o && (o.prep === '復習' || o.prep === '予復習') && pastExamSameExam(o, l)))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+// 下書きに解答日を入れた：復習のログを足す。予習と同じ日なら、予習のログを「予復習」にする
+function recordPastExamReviewDraft(srcKey, date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return false;
+  const src = loadPastExamLogs().find(l => l.key === srcKey);
+  if (!src || !pastExamReviewDrafts([src]).length) return false;
+  if ((src.date || '') === date) return setPastExamLogPrep(srcKey, '予復習');
+  upsertPastExamLogEntry(src.examType || '予備試験', src.subject, src.year, Number(src.round) || 1, date, '復習');
+  return true;
+}
+// 下書きを ✕ で消す（復習はしない）
+function dismissPastExamReviewDraft(srcKey, now) {
+  const logs = loadPastExamLogs();
+  const idx = logs.findIndex(l => l.key === srcKey);
+  if (idx === -1 || logs[idx].noReview) return false;
+  logs[idx] = { ...logs[idx], noReview: true, at: now || Date.now() };
+  savePastExamLogs(logs);
+  return true;
+}
+function pastDraftRowHtml(log) {
+  const key = escapeHtml(log.key);
+  const type = log.examType || '予備試験';
+  return '<td class="pastLogShort" title="' + escapeHtml(type) + '">' + escapeHtml(pastExamTypeShort(type)) + '</td>'
+    + '<td class="pastLogShort" title="' + escapeHtml(log.subject || '') + '">' + escapeHtml(pastExamSubjectShort(log.subject)) + '</td>'
+    + '<td class="pastLogShort" title="' + escapeHtml(log.year || '') + '">' + escapeHtml(pastExamYearShort(log.year)) + '</td>'
+    + '<td class="pastLogShort pastLogRound" title="' + (Number(log.round) || 1) + '回目">' + pastExamRoundShort(log.round) + '</td>'
+    + '<td class="pastLogShort"><input type="date" class="pastDraftDate" data-key="' + key + '" aria-label="復習の解答日"></td>'
+    + '<td class="pastPrepCell"><span class="pastDraftPrep">復習</span></td>'
+    + '<td class="pastDraftNote">下書き：解答日を入れると記録（予習 ' + escapeHtml(formatPastExamDateWareki(log.date)) + '）'
+    + '<button type="button" class="pastDraftDismiss" data-key="' + key + '" title="復習しない（下書きを消す）" aria-label="下書きを消す">✕</button></td>'
+    + '<td class="pastDelCol"></td>';
 }
 
 function renderPastLogs() {
@@ -219,6 +271,13 @@ function renderPastLogs() {
   const visibleLogs = pastLogExpanded ? logs : logs.slice(0, PAST_LOG_DISPLAY_LIMIT);
 
   table.classList.toggle('pastLogDeleting', pastLogDeleting);
+  // 復習の下書きは、件数の制限に数えず、いちばん上に出す
+  pastExamReviewDrafts(logs).forEach((log) => {
+    const tr = document.createElement('tr');
+    tr.className = 'pastDraftRow';
+    tr.innerHTML = pastDraftRowHtml(log);
+    tbody.appendChild(tr);
+  });
   visibleLogs.forEach((log) => {
     const tr = document.createElement('tr');
     tr.innerHTML = pastLogRowHtml(log);
@@ -625,6 +684,11 @@ function initPastExamLogFeature() {
       renderPastMatrixTable();
       return;
     }
+    const dismissBtn = e.target.closest('.pastDraftDismiss');
+    if (dismissBtn) {
+      if (dismissPastExamReviewDraft(dismissBtn.dataset.key)) renderPastLogs();
+      return;
+    }
     if (e.target.closest('#pastLogExpandBtn')) {
       pastLogExpanded = !pastLogExpanded;
       renderPastLogs();
@@ -633,8 +697,16 @@ function initPastExamLogFeature() {
 
   table.addEventListener('change', (e) => {
     const prepSel = e.target.closest('.pastPrepSelect');
-    if (!prepSel) return;
-    if (setPastExamLogPrep(prepSel.dataset.key, prepSel.value)) renderPastLogs();
+    if (prepSel) {
+      if (setPastExamLogPrep(prepSel.dataset.key, prepSel.value)) renderPastLogs();
+      return;
+    }
+    // 復習の下書きに解答日を入れた（v34.14）
+    const draftDate = e.target.closest('.pastDraftDate');
+    if (draftDate && recordPastExamReviewDraft(draftDate.dataset.key, draftDate.value)) {
+      renderPastLogs();
+      renderPastMatrixTable();
+    }
   });
 
   table.addEventListener('blur', (e) => {
