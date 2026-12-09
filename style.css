@@ -1668,6 +1668,12 @@ html.speechDarkActive { scrollbar-gutter: auto; } /* パソコンでスクロー
   border-radius: 6px; padding: 2px 4px; font-size: 12px; font-weight: 700; cursor: pointer;
 }
 .pastPrepSelect.chosen { color: #0057e7; border-color: #0057e7; }
+/* 復習の下書き（v34.14）：点線の枠・薄い色で、まだ記録でないことを分かるように */
+.past-log-table .pastDraftRow td { background: var(--tint-6); color: var(--text-secondary); border-style: dashed; }
+.past-log-table .pastDraftDate { font-size: 12px; padding: 3px 4px; border: 1px solid #0057e7; border-radius: 6px; max-width: 9.5em; }
+.past-log-table .pastDraftPrep { color: #0057e7; font-weight: 700; }
+.past-log-table .pastDraftNote { font-size: 11px; }
+.past-log-table .pastDraftDismiss { margin-left: 6px; padding: 1px 7px; font-size: 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card-bg); color: var(--text-secondary); cursor: pointer; box-shadow: none; }
 /* ▲▲▲ 過去問ログ タブ用 ここまで ▲▲▲ */
 /* ▼▼▼ 過去問ログ一覧マトリクス（新規追加・既存クラスとは無関係） ▼▼▼ */
 .pastMatrixCard {
@@ -2205,6 +2211,11 @@ html { scrollbar-gutter: stable; }
 .examDocPracticeOver .examDocTimer { color: #b42318; }
 .examDocPracticeOf { color: var(--text-secondary); font-size: 12px; }
 .examDocDoneBtn { font-weight: 800; }
+/* 解答の一時停止中（v34.14）：枠を灰色にし、時間を薄く */
+.examDocPracticeRun.examDocPracticePaused { border-color: #6b7280; }
+.examDocPracticePaused .examDocPracticeLabel { color: #6b7280; }
+.examDocPracticePaused .examDocTimer { opacity: 0.55; }
+.examDocResumeBtn { font-weight: 800; }
 .examDocRelated { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 .examDocRelatedTitle { font-weight: 800; font-size: 14px; margin-bottom: 6px; }
 .examDocRelatedNote { font-size: 12px; color: var(--text-secondary); }
