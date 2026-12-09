@@ -186,6 +186,22 @@ console.log('\n■ 条文参照の「同法」（v34.10）');
   eq('旧法に続く条番号にも旧法の印', app('lawrefFindRefs')('旧民法第１条、第２条', null).map(r => r.old), [true, true]);
 }
 
+console.log('\n■ 条文参照の会社法施行規則（v34.16）');
+{
+  const refs = (text, subject) => app('lawrefFindRefs')(text, subject).map(r => r.lid + ':' + r.label);
+  eq('「会社法施行規則」は会社法ではなく施行規則', refs('会社法施行規則第９８条の５', null), ['kaishakisoku:会社法施行規則98条の5']);
+  eq('略称（会施規・会社則）', refs('会施規63条、会社則21条1号', '商法'), ['kaishakisoku:会施規63条', 'kaishakisoku:会社則21条']);
+  eq('会社法はこれまでどおり', refs('会社法第２９８条第１項', null), ['kaishahou:会社法298条第1項']);
+  eq('施行規則の後の「同法」は元の法律（会社法）',
+    refs('（会社法第２９８条第１項，会社法施行規則第６３条第７号ホ）。…取消事由があること（同法第８３１条第１項第１号）', null),
+    ['kaishahou:会社法298条第1項', 'kaishakisoku:会社法施行規則63条', 'kaishahou:会社法831条第1項']);
+  eq('読点で続く条番号は施行規則のまま', refs('会社法施行規則第２条，第３条', null), ['kaishakisoku:会社法施行規則2条', 'kaishakisoku:会社法施行規則3条']);
+  eq('ほかの法律の施行規則の条番号は、科目から推さない', refs('森林法施行規則第４条第２項', '行政法'), []);
+  eq('「施行規則」だけでは拾わない（科目があれば法律名なしと同じ扱いにもしない）', refs('森林法施行規則（以下「施行規則」という。）第４条', null), []);
+  eq('施行規則は商法の科目・会社法の次に並ぶ', [app('lawrefSubjectOf')('kaishakisoku'), app('LAWREF_LID_ORDER').indexOf('kaishakisoku') - app('LAWREF_LID_ORDER').indexOf('kaishahou')], ['商法', 1]);
+  check('施行規則の条文URL（法務省令の番号で引く）', app('lawrefBuildArticleUrl')('kaishakisoku', 98, 5).includes('lawNum=' + encodeURIComponent('平成十八年法務省令第十二号') + ';article=' + encodeURIComponent('98条の5')));
+}
+
 console.log('\n■ 条文の表示（項の番号が原文に無い法律）');
 {
   const body = app('lawrefArticleBodyHtml');
@@ -355,7 +371,8 @@ console.log('\n■ 全条ダウンロード：法令XMLの読み取り');
   const html = app('lawrefArticleBodyHtml')(a1, null);
   check('表を表示する', html.includes('<table class="lawRefTable"><tr><td>上欄</td><td>下欄</td></tr></table>'), html);
   check('検索語の強調はタグの中を壊さない', app('lawReadHighlight')('<div class="lawRefPara">法人</div>', ['法人', 'class']) === '<div class="lawRefPara"><mark>法人</mark></div>');
-  eq('全条ダウンロードの対象（民事再生法・破産法を除く17法）', [app('LAWFULL_LIDS.length'), app('LAWFULL_LIDS.includes("hasan")'), app('LAWFULL_LIDS.includes("minsaisei")')], [17, false, false]);
+  // v34.16 で会社法施行規則を足したので18法（それまでは17法）
+  eq('全条ダウンロードの対象（民事再生法・破産法を除く18法）', [app('LAWFULL_LIDS.length'), app('LAWFULL_LIDS.includes("hasan")'), app('LAWFULL_LIDS.includes("minsaisei")'), app('LAWFULL_LIDS.includes("kaishakisoku")')], [18, false, false, true]);
 }
 
 console.log('\n■ 条文タブの並び順');
