@@ -36,10 +36,11 @@ html {
   /* 過去問の資料（js/exam-docs.js）：採点実感の色分けと、問題・趣旨・実感の色 */
   --exam-good-bg: #c9f0d9;
   --exam-bad-bg: #ffd9d2;
-  /* 過去問の資料のマーカー（js/exam-marks.js、v34.0〜）：黄・青・ピンク */
+  /* 過去問の資料のマーカー（js/exam-marks.js、v34.0〜）：黄・青・ピンク・加点事由（緑。出題趣旨だけ、v34.15） */
   --exam-mark-y: #fff06b;
   --exam-mark-b: #b8e1ff;
   --exam-mark-p: #ffc6df;
+  --exam-mark-g: #bdeeb0;
   --exam-q: #1d5fd1;
   --exam-s: #0f8a6a;
   --exam-k: #b4570f;
@@ -83,6 +84,7 @@ html {
     --exam-mark-y: #6b5d10;
     --exam-mark-b: #1e4d7a;
     --exam-mark-p: #6f2a4c;
+    --exam-mark-g: #2c5e24;
     --exam-q: #7fb0ff;
     --exam-s: #4fd1aa;
     --exam-k: #f0a160;
@@ -124,6 +126,7 @@ html {
   --exam-mark-y: #6b5d10;
   --exam-mark-b: #1e4d7a;
   --exam-mark-p: #6f2a4c;
+  --exam-mark-g: #2c5e24;
   --exam-q: #7fb0ff;
   --exam-s: #4fd1aa;
   --exam-k: #f0a160;
@@ -2305,6 +2308,8 @@ mark.examMark { color: inherit; border-radius: 2px; padding: 0; cursor: pointer;
 .examMark-y { background: var(--exam-mark-y); }
 .examMark-b { background: var(--exam-mark-b); }
 .examMark-p { background: var(--exam-mark-p); }
+.examMark-g { background: var(--exam-mark-g); }
+.examMarkTag { display: inline-block; font-size: 10.5px; font-weight: 800; padding: 0 6px; margin-right: 4px; border-radius: 999px; background: var(--exam-mark-g); vertical-align: 1px; }
 mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .examMarkTapOn .examDocBody p { cursor: pointer; }
 .examMarkTools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; margin: -2px 0 10px; padding: 6px 8px; border-radius: 8px; background: var(--tint-6); }
