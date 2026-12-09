@@ -33,11 +33,12 @@
 ## 3. 条文（js/lawref.js）
 
 - 論証本文の「民法90条」などに下線リンクを付け、押すとe-Gov法令API（v1、CORS開放済み）から条文を出す。1条ずつ取得したものは `ronshoLawCacheV1`（localStorage、最大300件、端末固有）に保存。
-- **全条ダウンロード（v31.0〜）**：「📜 条文」タブ →「📖 全条を読む」で、`LAWREF_LAWS` のうち `noFull` の無い17法（民事再生法・破産法以外）を `api/1/lawdata/` から法律まるごと取得し、IndexedDB `ronshoLawFullDB`（`laws`＝本体、`meta`＝一覧用）に保存する。localStorageには入らない大きさ（XMLで約11MB、保存後約3MB）のためIndexedDBを使う。再ダウンロードできる端末内の控えなので**同期・バックアップの対象外**（`tools/unit-test/run.js` の `DEVICE_LOCAL_KEYS` に登録済み）。
+- **全条ダウンロード（v31.0〜）**：「📜 条文」タブ →「📖 全条を読む」で、`LAWREF_LAWS` のうち `noFull` の無い18法（民事再生法・破産法以外。会社法施行規則は v34.16〜）を `api/1/lawdata/` から法律まるごと取得し、IndexedDB `ronshoLawFullDB`（`laws`＝本体、`meta`＝一覧用）に保存する。localStorageには入らない大きさ（XMLで約11MB、保存後約3MB）のためIndexedDBを使う。再ダウンロードできる端末内の控えなので**同期・バックアップの対象外**（`tools/unit-test/run.js` の `DEVICE_LOCAL_KEYS` に登録済み）。
   - 条文リンクは、その法律がダウンロード済みならネットを使わずそこから表示する（`lawrefGetArticle` → `lawfullLookup`）。
   - 本則（MainProvision）だけを読み、附則は条番号が重なるので含めない。範囲削除の条（`Num="38:84"`）は範囲として引ける。
   - XMLの解析関数は firstChild / nextSibling / nodeType / tagName / nodeValue / getAttribute だけを使う（Nodeのテストで小さなXML読み取り器を渡して検証するため）。ルビの読み（Rt）は捨て、整形用の改行は取り除く。
 - **参照の読み方（`lawrefFindRefs`、v34.10〜）**：
+  - 会社法施行規則（`kaishakisoku`、v34.16〜）は「会社法施行規則」「会施規」「会社則」で拾う。「施行規則」だけはほかの法律の施行規則（森林法施行規則など）と区別できないので拾わない。法律名の出現（`lawrefFindMentions`）では「…法施行規則」「…法施行令」を1語とみて、すぐ後の条番号を科目から推さない。「会社法施行規則第６３条…同法第８３１条」の「同法」は元の法律（会社法）で読む。
   - 「同法第２１８条」は、直前に出た法律名で読む（`lawrefFindMentions`＝漢字・カタカナが「法」で終わる語。「違法」「方法」「法的」「法則」は法律名とみない。「老人福祉法」「旧民法」など今の法律でないものは lid: null）。直前の法律名に条番号が続いていなければ（「…行政手続法の適用除外…同法第１１条」）、その前に条番号つきで出た別の法律があると迷うので**リンクしない**（まちがったリンクより無い方がよい）。同じ文に法律名が無ければ前の段落の分で読む（`linkifyLawRefs` が state を持ち回る）。
   - 「同法第２２５条第１項、第１６８条第１項」の2つ目のように、読点・及び・若しくは等（`LAWREF_CHAIN_RE`）だけを挟んで続く法律名なしの条番号は、前の条番号の法律。「老人福祉法第１１条」のように、ほかの法律名のすぐ後の条番号は科目から推さない。
   - 出題趣旨の指摘の数え方（`examRefsFindArticles`）も同じ読み方。変えたら `node tools/exam-fetch/build-refs.js` で refs.json を作り直す。

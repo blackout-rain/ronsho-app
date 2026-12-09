@@ -14,6 +14,8 @@ const LAWREF_LAWS = {
   keiho: { name: '刑法', lawNum: '明治四十年法律第四十五号', aliases: ['刑法'] },
   shouhou: { name: '商法', lawNum: '明治三十二年法律第四十八号', aliases: ['商法'] },
   kaishahou: { name: '会社法', lawNum: '平成十七年法律第八十六号', aliases: ['会社法'] },
+  // 会社法施行規則（v34.16〜）。「施行規則」だけの略称は、ほかの法律の施行規則（森林法施行規則など）と区別できないので付けない
+  kaishakisoku: { name: '会社法施行規則', lawNum: '平成十八年法務省令第十二号', aliases: ['会社法施行規則', '会施規', '会社則'] },
   minsou: { name: '民事訴訟法', lawNum: '平成八年法律第百九号', aliases: ['民事訴訟法', '民訴法', '民訴'] },
   keisou: { name: '刑事訴訟法', lawNum: '昭和二十三年法律第百三十一号', aliases: ['刑事訴訟法', '刑訴法', '刑訴'] },
   gyousohou: { name: '行政事件訴訟法', lawNum: '昭和三十七年法律第百三十九号', aliases: ['行政事件訴訟法', '行訴法'] },
@@ -82,8 +84,9 @@ function lawrefParseNum(s) {
 }
 // --- 文中に出た法律名（「同法」が指す先）---
 // 漢字・カタカナの続きが「法」で終わる語を法律名とみる（「老人福祉法上」「刑法第」「児童福祉法は」）。
-// 「法」の後ろに漢字が続くと別の語（「法則」「法的」「違法性」）なので、上・第・等などの後ろだけ認める
-const LAWREF_MENTION_RE = /[一-龥々〆ヵヶァ-ヴー]*法(?=[上第等及又並違所内中附施]|[^一-龥々〆ヵヶァ-ヴー]|$)/g;
+// 「法」の後ろに漢字が続くと別の語（「法則」「法的」「違法性」）なので、上・第・等などの後ろだけ認める。
+// 「会社法施行規則」「森林法施行規則」「…法施行令」は、施行規則・施行令までを1つの名前とみる（v34.16〜）
+const LAWREF_MENTION_RE = /[一-龥々〆ヵヶァ-ヴー]*法(?:施行規則|施行令)?(?=[上第等及又並違所内中附施]|[^一-龥々〆ヵヶァ-ヴー]|$)/g;
 // 法律名ではない「…法」（出てきても「同法」の指す先を変えない）。
 // 語そのものか、語の終わり（「判断方法」「刑事司法」）。「労働組合法」のように「合法」で終わる法律があるので、終わりの方は絞る
 const LAWREF_NOT_LAW_RE = /^(?:方|違|適|合|不|司|手|立|用|文|作|論|技|寸|製|療|兵|除|加|算)?法$|(?:方|違|適|不|司|手)法$/;
@@ -95,6 +98,7 @@ const LAWREF_OLD_PREFIX_RE = /(?:旧|改正前の?|前|明治|帝国)$/;
 const LAWREF_CHAIN_RE = /^\s*(?:[、，,・]|及び|並びに|又は|若しくは|ないし|乃至|から|[～〜])\s*$/;
 // 文中の法律名の出現を {index, end, lid, art} の並びにする。lid は今の法律（LAWREF_LAWS）の id、
 // それ以外の法律（「老人福祉法」「旧民法」など）は null。art は、すぐ後に条番号が続くか（「刑法第１０４条」）。
+// 施行規則・施行令（「会社法施行規則第６３条…同法第８３１条」）の lid は元の法律（会社法）にする（「同法」は法律を指すため）。
 // 法律名でない語・指示語は入れない
 const LAWREF_ART_AFTER_RE = new RegExp('^第?(?:' + LAWREF_NUM_PATTERN + ')条');
 function lawrefFindMentions(text) {
@@ -103,7 +107,8 @@ function lawrefFindMentions(text) {
   LAWREF_MENTION_RE.lastIndex = 0;
   let m;
   while ((m = LAWREF_MENTION_RE.exec(src)) !== null) {
-    const w = m[0];
+    const full = m[0];
+    const w = full.replace(/(?:施行規則|施行令)$/, '');
     let lid = null;
     if (LAWREF_ALIAS_TO_LID[w]) {
       lid = LAWREF_ALIAS_TO_LID[w];
@@ -114,7 +119,7 @@ function lawrefFindMentions(text) {
       const alias = Object.keys(LAWREF_ALIAS_TO_LID).filter(a => w.endsWith(a)).sort((a, b) => b.length - a.length)[0];
       if (alias && !LAWREF_OLD_PREFIX_RE.test(w.slice(0, w.length - alias.length))) lid = LAWREF_ALIAS_TO_LID[alias];
     }
-    const end = m.index + w.length;
+    const end = m.index + full.length;
     out.push({ index: m.index, end: end, lid: lid, art: LAWREF_ART_AFTER_RE.test(src.slice(end)) });
   }
   return out;
@@ -400,7 +405,7 @@ async function lawrefFetchArticle(key, cache, lid, num, branch) {
 }
 // --- 全条ダウンロード（オフライン用） ---
 // 法律まるごとの条文を e-Gov の lawdata API から取得し、端末内の IndexedDB に保存する。
-// localStorage（約5MB）には入りきらない大きさ（17法で合計約10MB）のため IndexedDB を使う。
+// localStorage（約5MB）には入りきらない大きさ（18法で合計約10MB）のため IndexedDB を使う。
 // 再ダウンロードできる端末内の控えであり、他端末と揃える意味が薄いので同期・バックアップの対象外
 const LAWFULL_DB_NAME = 'ronshoLawFullDB';
 const LAWFULL_FORMAT_VERSION = 1;
@@ -967,7 +972,7 @@ function lawHistoryMigrateFromCache() {
 // --- 条文ストック（一覧タブ）：開いた条文の記録を、この端末の控え（文）とあわせて眺める ---
 // 条文ストックの科目分け：法律→科目の対応と、科目タブ・一覧の並び順
 const LAWREF_LAW_SUBJECT = {
-  constitution: '憲法', minpou: '民法', keiho: '刑法', shouhou: '商法', kaishahou: '商法',
+  constitution: '憲法', minpou: '民法', keiho: '刑法', shouhou: '商法', kaishahou: '商法', kaishakisoku: '商法',
   minsou: '民事訴訟法', minshikkou: '民事訴訟法', minhozen: '民事訴訟法', minsaisei: '民事訴訟法', hasan: '民事訴訟法',
   keisou: '刑事訴訟法',
   gyousohou: '行政法', gyoufufukushinsa: '行政法', gyoutetsuzuki: '行政法', kokubai: '行政法', gyoudaishikkou: '行政法',
