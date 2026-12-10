@@ -133,6 +133,8 @@
 ### サーバー側（GAS）の認証
 
 - `isAuthorized(token)`：受け取ったアクセストークンをGoogleの`tokeninfo`エンドポイントに問い合わせ、`aud`（クライアントID一致）・`email_verified`・許可メールアドレスリスト（`ALLOWED_EMAILS`）を確認する。
+- **ログインの持ち（v34.19〜）**：Googleのアクセストークンは約1時間で切れ、切れると自動同期が止まって「Googleでログイン」を押すまで同期されなかった（ユーザーの報告「毎回押さないと同期されない」）。今は `handleCodeExchange` が、Googleで許可アカウントと確かめたあと、このアプリ専用のセッション（`rs1.`＋乱数）を作って `{token, expires_in: 90日, session: true}` を返す。GASはスクリプト プロパティ `SESSION_<SHA-256>` に `{email, lastUsed}` を持ち（合い言葉そのものは持たない）、**最後に使ってから90日**（`SESSION_TTL_DAYS`）で切る。使うたびに延ばす（プロパティの書き換えは1時間に1回まで）。許可アカウントから外したメールのセッションは使えない。新しくログインしたとき切れたセッションを掃除する。全端末をログアウトさせるには `SESSION_` で始まるプロパティを消す。古い版のアプリのGoogleアクセストークンも引き続き受け付ける。
+  - アプリ側（`drive-sync.js`）：`session: true` なら `ronshoAuthTokenV1` に `sliding`・`ttlMs` を付けて保存し、同期用APIに受け付けられるたび（`conflict` も含む）`touchAuthToken` で期限を延ばす（書き込みは1時間に1回まで）。`unauthorized` が返れば今までどおり捨ててログインの案内を出す。テストは `tools/sync-test/run.js` の G1〜G4（code.gs を vm で読み、Apps Script のサービスをスタブにして確かめる）。
 - `doGet`・`doPost`は、想定外の例外が起きても**必ずJSONを返す**ようtry/catchで包んである（`{ok:false, reason:'server_error', message:...}`）。理由：Apps Script側で例外が起きると、JSONの代わりにGoogleの汎用エラーページ(HTML)が返り、それにはCORS用ヘッダーが無いため、ブラウザ側で「CORSポリシーによってブロックされました」という原因の分かりにくいエラーになる。この仕組みは削除しないこと。
 
 ## 10. GAS（Google Apps Script）の反映について【最重要・見落としやすい】
