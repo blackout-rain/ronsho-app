@@ -928,10 +928,26 @@
       return obj.token;
     } catch (_) { return null; }
   }
-  function saveAuthToken(token, expiresInSec) {
+  // sliding=true（v34.19〜。GAS がこのアプリ専用のセッションを返したとき）は、同期できるたびに
+  // 期限を延ばす（touchAuthToken）。GAS 側もセッションを「最後に使ってから90日」で切るので、
+  // 使っている端末はログインし直さなくてよい。Googleのアクセストークン（約1時間）は延ばさない
+  function saveAuthToken(token, expiresInSec, sliding) {
     // 期限ギリギリで使ってサーバー側に拒否されるのを避けるため、少し余裕を持たせて期限を切る
     const ttlMs = (Number(expiresInSec) || 3600) * 1000;
-    localStorage.setItem(AUTH_TOKEN_KEY, JSON.stringify({ token, expiresAt: Date.now() + ttlMs - 60000 }));
+    const obj = { token, expiresAt: Date.now() + ttlMs - 60000 };
+    if (sliding) { obj.sliding = true; obj.ttlMs = ttlMs; }
+    localStorage.setItem(AUTH_TOKEN_KEY, JSON.stringify(obj));
+  }
+  // 同期用APIに受け付けられたら、セッションの期限を延ばす（書き込みは1時間に1回まで）
+  function touchAuthToken(token) {
+    try {
+      const obj = JSON.parse(localStorage.getItem(AUTH_TOKEN_KEY) || 'null');
+      if (!obj || !obj.sliding || obj.token !== token || !(Number(obj.ttlMs) > 0)) return;
+      const next = Date.now() + Number(obj.ttlMs) - 60000;
+      if (next - Number(obj.expiresAt || 0) < 60 * 60 * 1000) return;
+      obj.expiresAt = next;
+      localStorage.setItem(AUTH_TOKEN_KEY, JSON.stringify(obj));
+    } catch (_) {}
   }
   function clearAuthToken() {
     localStorage.removeItem(AUTH_TOKEN_KEY);
@@ -1024,7 +1040,7 @@
     if (!body || !body.ok || !body.token) {
       throw new Error('ログイン処理に失敗しました' + (body && body.message ? '（' + body.message + '）' : (body && body.reason ? '（' + body.reason + '）' : '')));
     }
-    saveAuthToken(body.token, body.expires_in);
+    saveAuthToken(body.token, body.expires_in, body.session === true);
   }
   // ページ読み込み時、Googleのログイン画面から戻ってきた直後であれば、
   // 他の処理より先に認可コードをトークンに交換しておく
@@ -1088,6 +1104,7 @@
       showAuthGate();
       throw makeAuthError('ログインの有効期限が切れたか、許可されていないアカウントです。もう一度ログインしてください');
     }
+    if (body && body.ok !== false) touchAuthToken(token);
     return body;
   }
   async function syncFetchPost(obj) {
@@ -1103,6 +1120,8 @@
       showAuthGate();
       throw makeAuthError('ログインの有効期限が切れたか、許可されていないアカウントです。もう一度ログインしてください');
     }
+    // 競合（conflict）も、受け付けられたうえでの返事なので延ばしてよい
+    if (body && (body.ok !== false || body.reason === 'conflict')) touchAuthToken(token);
     return body;
   }
 
@@ -1304,7 +1323,8 @@
     setRevision: (v) => { revision = v; localStorage.setItem(REVISION_KEY, String(v)); },
     getLast: () => last,
     markSynced,
-    maybePullIfIdle, isSpeechDarkActive
+    maybePullIfIdle, isSpeechDarkActive,
+    saveAuthToken, loadAuthToken, exchangeAuthCode
   };
 
   window.addEventListener('load', () => {

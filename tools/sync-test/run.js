@@ -870,11 +870,157 @@ async function pastExamLogsTest() {
   }
 }
 
+
+// ---- ログインの持ち（v34.19〜）：GAS のセッションと、アプリ側の期限の延ばし方 ----
+// GAS（tools/gas-backup/code.gs）を vm に読み込み、Apps Script のサービスをスタブにして確かめる
+function loadGas(opts) {
+  const crypto = require('crypto');
+  const props = new Map(Object.entries(Object.assign({ ALLOWED_EMAILS: 'me@example.com', CLIENT_SECRET: 's' }, (opts && opts.props) || {})));
+  const env = { clock: Date.UTC(2026, 0, 1), tokeninfoCalls: 0, googleEmail: 'me@example.com', fileText: JSON.stringify({ revision: 3, updatedAt: 'x', data: { entries: [] } }) };
+  const FakeDate = class extends Date {
+    constructor(...a) { super(...(a.length ? a : [env.clock])); }
+    static now() { return env.clock; }
+  };
+  const propsApi = {
+    getProperty: k => (props.has(k) ? props.get(k) : null),
+    setProperty: (k, v) => { props.set(k, String(v)); },
+    deleteProperty: k => { props.delete(k); },
+    getProperties: () => Object.fromEntries(props)
+  };
+  const json = (code, obj) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(obj) });
+  const sandbox = {
+    Date: FakeDate, JSON, String, Number, Object,
+    PropertiesService: { getScriptProperties: () => propsApi },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, v) => Array.from(crypto.createHash('sha256').update(v, 'utf8').digest()),
+      base64EncodeWebSafe: bytes => Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
+      getUuid: () => crypto.randomUUID()
+    },
+    UrlFetchApp: {
+      fetch: (url) => {
+        if (url.indexOf('/token') !== -1 && url.indexOf('tokeninfo') === -1) return json(200, { access_token: 'google-good', expires_in: 3599 });
+        env.tokeninfoCalls++;
+        if (url.indexOf('access_token=google-good') !== -1) return json(200, { aud: '1008108195377-3i95ujevlk1keuf02tcitnuikniie9al.apps.googleusercontent.com', email: env.googleEmail, email_verified: 'true' });
+        return json(400, { error: 'invalid_token' });
+      }
+    },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: text => ({ text, setMimeType() { return this; } }) },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
+    DriveApp: {
+      getFileById: () => ({ getId: () => 'f', getBlob: () => ({ getDataAsString: () => env.fileText }), setContent: t => { env.fileText = t; } })
+    },
+    MimeType: { PLAIN_TEXT: 'text/plain' }
+  };
+  props.set('FILE_ID', 'f');
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'tools', 'gas-backup', 'code.gs'), 'utf8'), sandbox, { filename: 'code.gs' });
+  const out = r => JSON.parse(r.text);
+  return {
+    env, props,
+    exchange: () => out(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'exchange_code', code: 'c', redirect_uri: 'u' }) } })),
+    get: token => out(sandbox.doGet({ parameter: { token } })),
+    post: (token, body) => out(sandbox.doPost({ postData: { contents: JSON.stringify(Object.assign({ token }, body)) } }))
+  };
+}
+
+async function loginSessionTest() {
+  const DAY = 24 * 60 * 60 * 1000;
+  console.log('\n■ G1: ログインすると、GAS はこのアプリ専用のセッション（最後に使ってから90日）を返す');
+  {
+    const gas = loadGas();
+    const r = gas.exchange();
+    check('ログインに成功する', r.ok === true);
+    check('Googleのアクセストークンではなくセッションを返す', typeof r.token === 'string' && r.token.indexOf('rs1.') === 0 && r.token !== 'google-good');
+    check('session: true と、期限90日（秒）を返す', r.session === true && r.expires_in === 90 * 24 * 60 * 60);
+    const sessionKeys = [...gas.props.keys()].filter(k => k.indexOf('SESSION_') === 0);
+    check('スクリプト プロパティにセッションが1件できる', sessionKeys.length === 1);
+    check('合い言葉そのものはプロパティに保存しない', ![...gas.props.keys(), ...gas.props.values()].some(v => String(v).indexOf(r.token) !== -1));
+    const calls = gas.env.tokeninfoCalls;
+    const g = gas.get(r.token);
+    check('セッションで同期データを読める', g.revision === 3 && g.ok !== false);
+    check('セッションの確認で Google に問い合わせない', gas.env.tokeninfoCalls === calls);
+    const p = gas.post(r.token, { revision: 3, data: { entries: [1] } });
+    check('セッションで保存できる', p.ok === true && p.result.revision === 4);
+  }
+
+  console.log('\n■ G2: 使っている間は切れない・90日使わないと切れる・許可を外すと切れる');
+  {
+    const gas = loadGas();
+    const t = gas.exchange().token;
+    gas.env.clock += 89 * DAY;
+    check('89日後に使える', gas.get(t).ok !== false);
+    gas.env.clock += 89 * DAY;
+    check('そこからさらに89日後（最初から178日）も使える（使うたびに延びる）', gas.get(t).ok !== false);
+    gas.env.clock += 91 * DAY;
+    const r = gas.get(t);
+    check('91日使わないと unauthorized', r.ok === false && r.reason === 'unauthorized');
+    check('切れたセッションはプロパティから消える', ![...gas.props.keys()].some(k => k.indexOf('SESSION_') === 0));
+
+    const gas2 = loadGas();
+    const t2 = gas2.exchange().token;
+    gas2.props.set('ALLOWED_EMAILS', 'other@example.com');
+    check('許可アカウントから外すと、そのセッションは使えない', gas2.get(t2).reason === 'unauthorized');
+    check('知らない合い言葉は unauthorized', gas2.get('rs1.' + 'x'.repeat(64)).reason === 'unauthorized');
+    check('空の合い言葉は unauthorized', gas2.get('').reason === 'unauthorized');
+  }
+
+  console.log('\n■ G3: 許可していないアカウントにはセッションを作らない・古い版のアクセストークンも受け付ける・古いセッションを掃除する');
+  {
+    const gas = loadGas();
+    gas.env.googleEmail = 'stranger@example.com';
+    const r = gas.exchange();
+    check('許可していないアカウントはログインできない', r.ok === false && r.reason === 'unauthorized');
+    check('セッションは作られない', ![...gas.props.keys()].some(k => k.indexOf('SESSION_') === 0));
+    gas.env.googleEmail = 'me@example.com';
+    check('古い版のアプリが持つ Google のアクセストークンも受け付ける', gas.get('google-good').ok !== false);
+    check('でたらめなトークンは受け付けない', gas.get('bad-token').reason === 'unauthorized');
+    gas.exchange();
+    gas.env.clock += 100 * DAY;
+    gas.exchange();
+    check('新しくログインしたとき、切れたセッションは消え、新しい1件だけ残る', [...gas.props.keys()].filter(k => k.indexOf('SESSION_') === 0).length === 1);
+  }
+
+  console.log('\n■ G4: アプリ側：セッションなら同期できるたびに期限を延ばす（Google のアクセストークンは延ばさない）');
+  {
+    const store = { revision: 1, updatedAt: 'x', data: {} };
+    let exchangeReply = { ok: true, token: 'rs1.abc', expires_in: 90 * 24 * 3600, session: true };
+    const gas = { fetchImpl: async (url, opts) => {
+      if (opts && opts.method === 'POST' && JSON.parse(opts.body).action === 'exchange_code') return { ok: true, json: async () => exchangeReply };
+      return { ok: true, json: async () => deepCopy(store) };
+    } };
+    const dev = loadDevice(gas);
+    dev.storage.removeItem('ronshoAuthTokenV1');
+    await dev.api.exchangeAuthCode('code');
+    const saved = dev.getLocal('ronshoAuthTokenV1', null);
+    check('セッションを保存する', saved && saved.token === 'rs1.abc' && saved.sliding === true);
+    check('期限は約90日先', saved.expiresAt > Date.now() + 89 * DAY);
+    // 期限の近づいたセッションで同期すると延びる
+    dev.setLocal('ronshoAuthTokenV1', Object.assign({}, saved, { expiresAt: Date.now() + DAY }));
+    await dev.api.pullFromCloud(false).catch(() => {});
+    check('同期できると、期限が約90日先に延びる', dev.getLocal('ronshoAuthTokenV1', {}).expiresAt > Date.now() + 89 * DAY);
+
+    exchangeReply = { ok: true, token: 'google-token', expires_in: 3599 };
+    await dev.api.exchangeAuthCode('code');
+    const g = dev.getLocal('ronshoAuthTokenV1', null);
+    check('古い GAS（Google のアクセストークン）なら延ばす印を付けない', g.token === 'google-token' && !g.sliding);
+    const before = g.expiresAt;
+    await dev.api.pullFromCloud(false).catch(() => {});
+    check('Google のアクセストークンは同期しても延ばさない', dev.getLocal('ronshoAuthTokenV1', {}).expiresAt === before);
+
+    const devX = loadDevice({ fetchImpl: async () => ({ ok: true, json: async () => ({ ok: false, reason: 'unauthorized' }) }) });
+    devX.setLocal('ronshoAuthTokenV1', { token: 'rs1.dead', expiresAt: Date.now() + DAY, sliding: true, ttlMs: 90 * DAY });
+    await devX.api.pullFromCloud(false).catch(() => {});
+    check('GAS に断られたセッションは捨てる（ログインの案内を出す）', devX.storage.getItem('ronshoAuthTokenV1') === null);
+  }
+}
+
 (async () => {
   await e2e();
   await speechDarkPauseTest();
   await lawHistoryTest();
   await pastExamLogsTest();
+  await loginSessionTest();
   console.log('\n' + (failures === 0 ? '🎉 全チェック合格' : `⚠️ ${failures}件のチェックが不合格`));
   process.exit(failures === 0 ? 0 : 1);
 })();

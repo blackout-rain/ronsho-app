@@ -1,4 +1,4 @@
-// GAS(Google Apps Script)側ソースの参照用コピー(2026-08-27 時点、プロジェクト「論証集アプリ同期」の コード.gs)。
+// GAS(Google Apps Script)側ソースの参照用コピー(2026-12-10 時点・v34.19、プロジェクト「論証集アプリ同期」の コード.gs)。
 // デプロイされている実体は GAS エディタ側にあり、このファイルを変更しても反映されない。
 // このファイルを更新した場合は、GASエディタ側のコード.gsに手動で反映し、
 // 「デプロイを管理」から既存のデプロイを「新しいバージョン」で更新すること
@@ -46,23 +46,92 @@ function getAllowedEmails() {
   }
 }
 
-function isAuthorized(token) {
-  if (!token) return false;
+// --- ログインの持ち（v34.19〜） ---
+// Googleのアクセストークンは約1時間で切れるため、それをそのまま使っていた頃は、
+// 1時間ごと（アプリを開くたび）に「Googleでログイン」を押さないと同期されなかった。
+// いまはログインのとき（handleCodeExchange）に、このアプリ専用の「合い言葉」
+// （セッション）を作って返し、以後はそれで受け付ける。最後に使ってから
+// SESSION_TTL_DAYS 日あくと切れる（使っている間は延びる）。
+// スクリプト プロパティに SESSION_<合い言葉のハッシュ> として {email, lastUsed} を
+// 保存する（合い言葉そのものは保存しない）。許可アカウント（ALLOWED_EMAILS）から
+// 外したメールアドレスのセッションは、次に使われたときに受け付けない。
+// 全端末をログアウトさせたいときは、SESSION_ で始まるプロパティを消せばよい。
+const SESSION_TTL_DAYS = 90;
+const SESSION_TTL_MS = SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
+// 使うたびにプロパティを書き換えないよう、最後に使った時刻はこの間隔でだけ更新する
+const SESSION_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
+const SESSION_PREFIX = 'SESSION_';
+
+function sessionPropKey(token) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token), Utilities.Charset.UTF_8);
+  return SESSION_PREFIX + Utilities.base64EncodeWebSafe(digest).replace(/=+$/, '');
+}
+
+function createSession(email) {
+  const props = PropertiesService.getScriptProperties();
+  pruneExpiredSessions(props);
+  const token = 'rs1.' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  props.setProperty(sessionPropKey(token), JSON.stringify({ email: email, lastUsed: Date.now() }));
+  return token;
+}
+
+function pruneExpiredSessions(props) {
+  const all = props.getProperties();
+  const now = Date.now();
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf(SESSION_PREFIX) !== 0) return;
+    let s = null;
+    try { s = JSON.parse(all[k]); } catch (e) { s = null; }
+    if (!s || !(now - Number(s.lastUsed) < SESSION_TTL_MS)) props.deleteProperty(k);
+  });
+}
+
+// セッションの合い言葉なら true/false、そうでなければ null（Googleのアクセストークンとして調べる）
+function checkSession(token) {
+  if (String(token).indexOf('rs1.') !== 0) return null;
+  const props = PropertiesService.getScriptProperties();
+  const key = sessionPropKey(token);
+  const raw = props.getProperty(key);
+  if (!raw) return false;
+  let s = null;
+  try { s = JSON.parse(raw); } catch (e) { s = null; }
+  const now = Date.now();
+  if (!s || !(now - Number(s.lastUsed) < SESSION_TTL_MS) || getAllowedEmails().indexOf(s.email) === -1) {
+    props.deleteProperty(key);
+    return false;
+  }
+  if (now - Number(s.lastUsed) >= SESSION_TOUCH_INTERVAL_MS) {
+    props.setProperty(key, JSON.stringify({ email: s.email, lastUsed: now }));
+  }
+  return true;
+}
+
+// Googleのアクセストークンを調べ、許可したアカウントならそのメールアドレスを返す（だめなら null）
+function authorizedEmailOfGoogleToken(token) {
+  if (!token) return null;
   try {
     const res = UrlFetchApp.fetch(
       'https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token),
       { muteHttpExceptions: true }
     );
-    if (res.getResponseCode() !== 200) return false;
+    if (res.getResponseCode() !== 200) return null;
     const info = JSON.parse(res.getContentText());
     // audは「このトークンがどのアプリ向けに発行されたか」。ここが一致しないと、
     // 同じGoogleアカウントの別アプリ向けトークンを誤って受け付けてしまいかねない
-    if (info.aud !== AUTH_CLIENT_ID) return false;
-    if (!info.email || info.email_verified !== 'true') return false;
-    return getAllowedEmails().indexOf(info.email) !== -1;
+    if (info.aud !== AUTH_CLIENT_ID) return null;
+    if (!info.email || info.email_verified !== 'true') return null;
+    return getAllowedEmails().indexOf(info.email) !== -1 ? info.email : null;
   } catch (e) {
-    return false;
+    return null;
   }
+}
+
+function isAuthorized(token) {
+  if (!token) return false;
+  const session = checkSession(token);
+  if (session !== null) return session;
+  // 古い版のアプリが持っているGoogleのアクセストークン（約1時間で切れる）もこれまでどおり受け付ける
+  return authorizedEmailOfGoogleToken(token) !== null;
 }
 
 // クライアント側から受け取った認可コードを、Googleのトークンエンドポイントで
@@ -83,8 +152,11 @@ function handleCodeExchange(request) {
   });
   if (res.getResponseCode() !== 200) return jsonResponse({ ok: false, reason: 'exchange_failed' });
   const tokenData = JSON.parse(res.getContentText());
-  if (!isAuthorized(tokenData.access_token)) return jsonResponse({ ok: false, reason: 'unauthorized' });
-  return jsonResponse({ ok: true, token: tokenData.access_token, expires_in: tokenData.expires_in });
+  const email = authorizedEmailOfGoogleToken(tokenData.access_token);
+  if (!email) return jsonResponse({ ok: false, reason: 'unauthorized' });
+  // Googleのアクセストークン（約1時間で切れる）の代わりに、このアプリ専用のセッションを返す。
+  // session: true のとき、アプリは同期できるたびに手元の期限を延ばす
+  return jsonResponse({ ok: true, token: createSession(email), expires_in: SESSION_TTL_DAYS * 24 * 60 * 60, session: true });
 }
 
 function getOrCreateFile() {
