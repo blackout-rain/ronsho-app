@@ -1703,8 +1703,35 @@ console.log('\n■ 過去問ログ：短い書き方・予・復習の欄・削�
     pe('setPastExamLogPrep')(logs[5].key, '', 80);
     pe('setPastExamLogPrep')(logs[5].key, '予習', 90);
     eq('予・復習を選び直したら、消した印を外して下書きを出す', [pe('loadPastExamLogs()')[5].noReview, drafts()], [undefined, ['行政法2']]);
-    check('表の解答日の入力（change）と ✕（click）を受ける', /\.pastDraftDate[\s\S]{0,200}recordPastExamReviewDraft\(draftDate\.dataset\.key, draftDate\.value\)/.test(pastJs) && /\.pastDraftDismiss[\s\S]{0,200}dismissPastExamReviewDraft\(dismissBtn\.dataset\.key\)/.test(pastJs));
+    // v34.18：iPad は日付の欄を押しただけで今日の日付が入り、そのまま記録されていた（ユーザーの報告）。
+    // 日付を選んだだけでは記録せず、「記録」を押して記録する（v34.14 の「入れたら記録」から仕様を変えた）
+    check('下書きの行に「記録」のボタン（はじめは押せない）', /<button type="button" class="pastDraftSave" data-key="新司法試験\|民法\|令和8年\|1\|2026-12-01"[^>]*disabled>記録<\/button>/.test(row), row);
+    const changeHandler = (pastJs.match(/table\.addEventListener\('change'[\s\S]*?\n  \}\);/) || [''])[0];
+    check('解答日を選んだだけ（change）では記録しない（「記録」を押せるようにするだけ）', /\.pastDraftDate[\s\S]{0,300}btn\.disabled = /.test(changeHandler) && !/recordPastExamReviewDraft/.test(changeHandler), changeHandler);
+    check('「記録」（click）で選んだ解答日を記録し、✕（click）で消す', /\.pastDraftSave[\s\S]{0,300}querySelector\('\.pastDraftDate'\)[\s\S]{0,200}recordPastExamReviewDraft\(saveBtn\.dataset\.key, input\.value\)/.test(pastJs) && /\.pastDraftDismiss[\s\S]{0,200}dismissPastExamReviewDraft\(dismissBtn\.dataset\.key\)/.test(pastJs));
     check('下書きは件数の制限に数えず、いちばん上に出す', /pastExamReviewDrafts\(logs\)\.forEach[\s\S]{0,300}visibleLogs\.forEach/.test(pastJs));
+  }
+  {
+    // 解答日を直す（v34.18）
+    pe('localStorage.clear()');
+    const K = d => '新司法試験|民法|令和8年|1|' + d;
+    const L = (date, extra) => Object.assign({ key: K(date), examType: '新司法試験', subject: '民法', year: '令和8年', round: 1, date, memo: '', at: 1 }, extra || {});
+    pe('localStorage.setItem("ronshoPastExamLogs_v1", ' + JSON.stringify(JSON.stringify([L('2026-12-10', { memo: 'メモ', prep: '復習' }), L('2026-12-01', { prep: '予習' })])) + ')');
+    pe('localStorage.setItem("ronshoPastExamDeletedV1", ' + JSON.stringify(JSON.stringify({ [K('2026-12-08')]: 500 })) + ')');
+    const row = pe('pastLogRowHtml')(pe('loadPastExamLogs()')[0]);
+    check('表の解答日に、今の日付を入れた日付の欄を重ねる', /<td class="pastLogShort pastLogDateCell"><span class="pastLogDateText">令和8年12月10日<\/span><input type="date" class="pastLogDateInput" data-key="新司法試験\|民法\|令和8年\|1\|2026-12-10" value="2026-12-10"/.test(row), row);
+    eq('日付でない値・同じ日・無いログでは直さない', [pe('changePastExamLogDate')(K('2026-12-10'), ''), pe('changePastExamLogDate')(K('2026-12-10'), '2026-12-10'), pe('changePastExamLogDate')(K('2026-01-01'), '2026-12-09')], [false, false, false]);
+    eq('同じ問題・同じ解答日のログがもうあれば直さない', [pe('changePastExamLogDate')(K('2026-12-10'), '2026-12-01'), pe('loadPastExamLogs()').map(l => l.date)], ['dup', ['2026-12-10', '2026-12-01']]);
+    eq('解答日を直す', pe('changePastExamLogDate')(K('2026-12-10'), '2026-12-08', 100), true);
+    const after = pe('loadPastExamLogs()');
+    eq('直したログは key・解答日が変わり、メモ・予・復習はそのまま（件数も同じ）', [after.length, after[0].key, after[0].date, after[0].memo, after[0].prep], [2, K('2026-12-08'), '2026-12-08', 'メモ', '復習']);
+    const del = JSON.parse(pe('localStorage.getItem("ronshoPastExamDeletedV1")'));
+    eq('前の日付のログには消した印を付ける（同期でほかの端末から戻らないように）', del[K('2026-12-10')], 100);
+    eq('直した日付を前に消していても、直したログの時刻はそれより新しい', after[0].at, 501);
+    eq('直した後も復習のログとして数える（同じ問題の予習に下書きを出さない）', pe('pastExamReviewDrafts(loadPastExamLogs())').length, 0);
+    const pastJs = read('js/past-exam.js');
+    check('解答日は選び終えて欄を離れたとき（focusout）に直す', /addEventListener\('focusout'[\s\S]{0,200}\.pastLogDateInput[\s\S]{0,100}commitPastLogDate/.test(pastJs) && /function commitPastLogDate[\s\S]{0,200}changePastExamLogDate\(input\.dataset\.key, input\.value\)/.test(pastJs));
+    check('日付の欄は透明にして和暦の字に重ね、iPad で拡大しない大きさ（16px）', /\.pastLogDateInput \{[^}]*position: absolute[^}]*opacity: 0[^}]*font-size: 16px/.test(read('style.css')));
   }
   check('学習カレンダーにも予・復習を出す', /it\.prep \? ' ｜ ' \+ escapeHtml\(it\.prep\)/.test(studyJs));
 }

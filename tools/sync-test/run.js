@@ -760,6 +760,10 @@ async function pastExamLogsTest() {
     eq('時刻の無い古いログも、消した印があれば消える', merge([log('憲法', '令和5年', '2026-10-01')], [], { pastExamDeleted: { [log('憲法', '令和5年', '2026-10-01').key]: 1 } }, {}), []);
     eq('keyの無い古いログにもkeyを付けて合わせる', merge([{ subject: '民法', year: '令和7年', round: 1, date: 'd' }], [{ examType: '予備試験', subject: '民法', year: '令和7年', round: 1, date: 'd', key: '予備試験|民法|令和7年|1|d' }]).length, 1);
     check('おかしな値（null・配列でない）でも止まらない', canon(merge(null, 'x')) === '[]' && merge([null, 3, log('民法', 'R7', 'd')], {}).length === 1);
+    // v34.18：解答日を直すと、前の日付の key に消した印を付けて、新しい key のログにする
+    const moved = [log('民法', '令和7年', '2026-11-21', { at: T + 30, memo: '新しいメモ' })];
+    const movedDel = { pastExamDeleted: { [log('民法', '令和7年', '2026-11-20').key]: T + 30 } };
+    eq('解答日を直したログは、ほかの端末に前の日付のまま残っていても1件になる', merge(moved, b, movedDel, {}).filter(l => l.subject === '民法').map(l => l.date), ['2026-11-21']);
     const md = api0.mergePastExamDeleted;
     eq('消した印は、新しい方の時刻を残す', md({ a: T, b: T + 1 }, { a: T + 3 }), { a: T + 3, b: T + 1 });
   }

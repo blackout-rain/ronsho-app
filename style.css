@@ -1676,6 +1676,15 @@ html.speechDarkActive { scrollbar-gutter: auto; } /* パソコンでスクロー
 .past-log-table .pastDraftDate { font-size: 12px; padding: 3px 4px; border: 1px solid #0057e7; border-radius: 6px; max-width: 9.5em; }
 .past-log-table .pastDraftPrep { color: #0057e7; font-weight: 700; }
 .past-log-table .pastDraftNote { font-size: 11px; }
+.past-log-table .pastDraftSave { margin-left: 6px; padding: 2px 10px; font-size: 12px; font-weight: 700; border-radius: 999px; border: 1px solid #0057e7; background: #0057e7; color: #fff; cursor: pointer; box-shadow: none; }
+.past-log-table .pastDraftSave:disabled { background: var(--card-bg); color: var(--text-secondary); border-color: var(--border-strong); cursor: default; opacity: .6; }
+/* 解答日を直す（v34.18）：和暦の字に点線の下線、その上に透明な日付の欄を重ねる（押すと日付を選べる） */
+.past-log-table .pastLogDateCell { position: relative; }
+.past-log-table .pastLogDateText { border-bottom: 1px dotted var(--text-secondary); }
+.past-log-table .pastLogDateInput {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0;
+  opacity: 0; cursor: pointer; -webkit-appearance: none; appearance: none; min-width: 0; font-size: 16px;
+}
 .past-log-table .pastDraftDismiss { margin-left: 6px; padding: 1px 7px; font-size: 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card-bg); color: var(--text-secondary); cursor: pointer; box-shadow: none; }
 /* ▲▲▲ 過去問ログ タブ用 ここまで ▲▲▲ */
 /* ▼▼▼ 過去問ログ一覧マトリクス（新規追加・既存クラスとは無関係） ▼▼▼ */

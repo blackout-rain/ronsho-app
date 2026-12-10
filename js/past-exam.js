@@ -168,7 +168,9 @@ function pastLogRowHtml(log) {
     + '<td class="pastLogShort" title="' + escapeHtml(log.subject || '') + '">' + escapeHtml(pastExamSubjectShort(log.subject)) + '</td>'
     + '<td class="pastLogShort" title="' + escapeHtml(log.year || '') + '">' + escapeHtml(pastExamYearShort(log.year)) + '</td>'
     + '<td class="pastLogShort pastLogRound" title="' + (Number(log.round) || 1) + '回目">' + pastExamRoundShort(log.round) + '</td>'
-    + '<td class="pastLogShort">' + escapeHtml(formatPastExamDateWareki(log.date)) + '</td>'
+    // 解答日は押すと日付を選べる（v34.18〜。選び終えて閉じたら直す）。和暦の字の上に透明な日付の欄を重ねる
+    + '<td class="pastLogShort pastLogDateCell"><span class="pastLogDateText">' + escapeHtml(formatPastExamDateWareki(log.date)) + '</span>'
+    + '<input type="date" class="pastLogDateInput" data-key="' + key + '" value="' + escapeHtml(log.date || '') + '" aria-label="解答日を直す" title="押すと解答日を直せます"></td>'
     + '<td class="pastPrepCell"><select class="pastPrepSelect' + (prep ? ' chosen' : '') + '" data-key="' + key + '" aria-label="予・復習">'
     + '<option value=""' + (prep ? '' : ' selected') + '>—</option>'
     + PAST_EXAM_PREP_OPTIONS.map(p => '<option value="' + p + '"' + (prep === p ? ' selected' : '') + '>' + p + '</option>').join('')
@@ -190,6 +192,30 @@ function setPastExamLogPrep(key, prep, now) {
   // 予・復習を選び直したら、復習の下書きを消した印（noReview）も外す（もう一度「予習」にしたら下書きを出す）
   delete item.noReview;
   logs[idx] = item;
+  savePastExamLogs(logs);
+  return true;
+}
+
+// 解答日を直す（v34.18〜）。ログの key に解答日が入っているので、前の key のログを消した印を付けて消し、
+// 新しい key のログを足す（同期で前の日付のログがほかの端末から戻らないように）。メモ・予・復習はそのまま。
+// 直したら true。同じ日・同じ問題のログがもうあるときは 'dup'（直さない）
+function changePastExamLogDate(key, date, now) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return false;
+  const logs = loadPastExamLogs();
+  const idx = logs.findIndex(l => l.key === key);
+  if (idx === -1) return false;
+  const src = logs[idx];
+  if ((src.date || '') === date) return false;
+  const examType = src.examType || '予備試験';
+  const newKey = examType + '|' + src.subject + '|' + src.year + '|' + src.round + '|' + date;
+  if (logs.some(l => l.key === newKey)) return 'dup';
+  const t = now || Date.now();
+  const del = loadPastExamDeleted();
+  del[key] = Math.max(Number(del[key]) || 0, t);
+  // 新しい key を前に消したことがあっても、直したログが同期で消されないよう、消した時刻より新しくする
+  const at = Math.max(t, (Number(del[newKey]) || 0) + 1);
+  logs[idx] = { ...src, examType: examType, date: date, key: newKey, at: at };
+  localStorage.setItem(PAST_EXAM_DELETED_KEY, JSON.stringify(del));
   savePastExamLogs(logs);
   return true;
 }
@@ -239,7 +265,9 @@ function pastDraftRowHtml(log) {
     + '<td class="pastLogShort pastLogRound" title="' + (Number(log.round) || 1) + '回目">' + pastExamRoundShort(log.round) + '</td>'
     + '<td class="pastLogShort"><input type="date" class="pastDraftDate" data-key="' + key + '" aria-label="復習の解答日"></td>'
     + '<td class="pastPrepCell"><span class="pastDraftPrep">復習</span></td>'
-    + '<td class="pastDraftNote">下書き：解答日を入れると記録（予習 ' + escapeHtml(formatPastExamDateWareki(log.date)) + '）'
+    // 日付を選んだだけでは記録しない（v34.18〜。iPad は日付の欄を押しただけで今日の日付が入るため）。「記録」で記録する
+    + '<td class="pastDraftNote">下書き：解答日を選んで「記録」（予習 ' + escapeHtml(formatPastExamDateWareki(log.date)) + '）'
+    + '<button type="button" class="pastDraftSave" data-key="' + key + '" title="選んだ解答日で復習を記録" disabled>記録</button>'
     + '<button type="button" class="pastDraftDismiss" data-key="' + key + '" title="復習しない（下書きを消す）" aria-label="下書きを消す">✕</button></td>'
     + '<td class="pastDelCol"></td>';
 }
@@ -684,6 +712,17 @@ function initPastExamLogFeature() {
       renderPastMatrixTable();
       return;
     }
+    // 復習の下書き：「記録」を押したら、選んだ解答日で記録する（v34.18〜）
+    const saveBtn = e.target.closest('.pastDraftSave');
+    if (saveBtn) {
+      const row = saveBtn.closest('tr');
+      const input = row && row.querySelector('.pastDraftDate');
+      if (input && recordPastExamReviewDraft(saveBtn.dataset.key, input.value)) {
+        renderPastLogs();
+        renderPastMatrixTable();
+      }
+      return;
+    }
     const dismissBtn = e.target.closest('.pastDraftDismiss');
     if (dismissBtn) {
       if (dismissPastExamReviewDraft(dismissBtn.dataset.key)) renderPastLogs();
@@ -701,12 +740,40 @@ function initPastExamLogFeature() {
       if (setPastExamLogPrep(prepSel.dataset.key, prepSel.value)) renderPastLogs();
       return;
     }
-    // 復習の下書きに解答日を入れた（v34.14）
+    // 復習の下書きに解答日を入れた：まだ記録せず、「記録」を押せるようにするだけ（v34.18〜）
     const draftDate = e.target.closest('.pastDraftDate');
-    if (draftDate && recordPastExamReviewDraft(draftDate.dataset.key, draftDate.value)) {
+    if (draftDate) {
+      const row = draftDate.closest('tr');
+      const btn = row && row.querySelector('.pastDraftSave');
+      if (btn) btn.disabled = !/^\d{4}-\d{2}-\d{2}$/.test(draftDate.value || '');
+      return;
+    }
+    // 解答日を選んでいる間は、字だけ変えて見せる（直すのは閉じたとき。選んでいる途中で表を作り直さない）
+    const logDate = e.target.closest('.pastLogDateInput');
+    if (logDate) {
+      const text = logDate.parentNode && logDate.parentNode.querySelector('.pastLogDateText');
+      if (text && logDate.value) text.textContent = formatPastExamDateWareki(logDate.value);
+      if (document.activeElement !== logDate) commitPastLogDate(logDate);
+    }
+  });
+  // 解答日を直す：日付を選び終えて欄を離れたら（iPad は日付の選び方を閉じたら）直す
+  function commitPastLogDate(input) {
+    if (!input || !input.isConnected) return;
+    const res = changePastExamLogDate(input.dataset.key, input.value);
+    if (res === 'dup') alert('同じ問題・同じ解答日のログがもうあります。解答日は直しませんでした。');
+    if (res) {
       renderPastLogs();
       renderPastMatrixTable();
+    } else {
+      const log = loadPastExamLogs().find(l => l.key === input.dataset.key);
+      const text = input.parentNode && input.parentNode.querySelector('.pastLogDateText');
+      if (log) input.value = log.date || '';
+      if (log && text) text.textContent = formatPastExamDateWareki(log.date);
     }
+  }
+  table.addEventListener('focusout', (e) => {
+    const logDate = e.target.closest && e.target.closest('.pastLogDateInput');
+    if (logDate) commitPastLogDate(logDate);
   });
 
   table.addEventListener('blur', (e) => {
