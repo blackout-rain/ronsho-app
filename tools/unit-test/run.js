@@ -1821,10 +1821,38 @@ console.log('\n■ 出題趣旨の条文・判例：読み取り・索引・照�
   check('判例タブに「🎯 出題趣旨の判例」', /id="precedentExamToggleBtn"/.test(html) && /id="precedentExamPane"/.test(html));
   check('条文ポップアップ・その場に展開・全条を読むに指摘を出す', (lawJs.match(/lawrefAppendExamMentions\(/g) || []).length >= 3 && /examRefsMentionsDetailsHtml\(examRefsArticleMentions\(lawReadExamRefs/.test(lawJs));
   check('判例のカードに出題趣旨での指摘', /renderPrecedentExamRefs\(p\)/.test(prJs));
-  check('出題趣旨の一覧から開くと、その段落へ送る', /p\[data-pi="' \+ pi \+ '"\]/.test(edJs) && /focusPara: Number\(chip\.dataset\.pi\)/.test(read('js/exam-refs.js')));
+  check('出題趣旨の一覧から開くと、その段落へ送る', /p\[data-pi="' \+ focus\.pi \+ '"\]/.test(edJs) && /focusPara: Number\(chip\.dataset\.pi\)/.test(read('js/exam-refs.js')));
   check('索引とスクリプトをオフライン用に先に取っておく', /'\.\/js\/exam-refs\.js'/.test(sw) && /'\.\/data\/exam\/refs\.json'/.test(sw));
   check('index.html で exam-refs.js を exam-docs.js の後に読む', html.indexOf('js/exam-refs.js') > html.indexOf('js/exam-docs.js'));
   check('百選の目次はアプリに入れない（取り込んだものだけ使う）', !fs.existsSync(path.join(ROOT, 'data', 'hyakusen')) && !/百選[^\n]{0,30}\d+事件/.test(read('data/exam/refs.json')));
+
+  // v34.20：この年度・科目の出題趣旨・採点実感の判例（両方に出たものは1つにまとめる）
+  const subjData = {
+    mondai: { paras: ['最判平成９年９月９日（問題文の判例は数えない）'] },
+    shushi: { paras: ['判例（最大判昭和５０年４月３０日）を踏まえる。', '最判平成２年１月１日も参照。', '再び最大判昭和５０年４月３０日民集２９巻４号５７２頁。最大判昭和５０年４月３０日。'] },
+    jikkan: { paras: ['最大判昭和50年4月30日民集29巻4号572頁を挙げる答案が多かった。', '最判平成３年２月２日民集４５巻２号１頁と、同じ日の最判平成３年２月２日民集４６巻１号１頁。', 'なお最大判昭和50年4月30日にも触れたい。'] }
+  };
+  const dc = rf('examRefsDocCases')(subjData);
+  eq('判例：両方に出たものは1つにまとめ、出題趣旨に出た順→採点実感だけのもの（判例集の違う同じ日の判決は分ける）',
+    dc.map(c => [c.key, c.rep, c.shushi, c.jikkan]),
+    [['最|1975-04-30', '民集29-4-572', [0, 2], [0, 2]], ['最|1990-01-01', '', [1], []], ['最|1991-02-02', '民集45-2-1', [], [1]], ['最|1991-02-02', '民集46-1-1', [], [1]]]);
+  eq('判例：見出しは判例集まで書いてある引用', dc[0].text, '最大判昭和５０年４月３０日民集２９巻４号５７２頁');
+  eq('判例：資料が無ければ空', [rf('examRefsDocCases')(null).length, rf('examRefsDocCases')({ mondai: { paras: ['最判平成９年９月９日'] } }).length], [0, 0]);
+  const dch = rf('examRefsDocCasesHtml')(dc);
+  check('判例の一覧：件数と「両方で指摘」の数', /⚖️ 出題趣旨・採点実感の判例（4件・うち両方で指摘 1件）/.test(dch), dch);
+  check('判例の一覧：両方の判例は1行に「出題趣旨×2」「採点実感×2」、百選の印', /<div class="examDocCaseRow both"><button type="button" class="examDocCaseName hit" data-act="caseRef" data-ck="最\|1975-04-30" data-rep="民集29-4-572"[^>]*>[^<]*<span class="examCaseBadge">百選1<\/span><\/button><span class="examDocCaseWhere"><button type="button" class="examDocCaseJump shushi" data-act="caseJump" data-kind="shushi" data-pi="0"[^>]*>🎯 出題趣旨<span class="examRefChipCount">×2<\/span><\/button><button type="button" class="examDocCaseJump jikkan" data-act="caseJump" data-kind="jikkan" data-pi="0"/.test(dch), dch);
+  eq('判例の一覧：行の数・両方の行の数', [(dch.match(/class="examDocCaseRow/g) || []).length, (dch.match(/class="examDocCaseRow both"/g) || []).length], [4, 1]);
+  check('判例の一覧：無ければその旨', /判決日の書かれた判例は見つかりませんでした/.test(rf('examRefsDocCasesHtml')([])));
+  const st = { examType: '新司法試験', year: 5, subject: '民法' };
+  const rel = rf('examDocsRelatedHtml');
+  check('この年度・科目の欄に判例の一覧を出す', /📚 この年度・科目の論証[\s\S]*⚖️ 出題趣旨・採点実感の判例（4件/.test(rel(st, subjData, false)));
+  check('解答中は判例を隠す（段落へのボタンも出さない）', /解答中は隠しています/.test(rel(st, subjData, true)) && !/caseJump|examDocCaseRow/.test(rel(st, subjData, true)));
+  check('出題趣旨・採点実感が入っていない科目には判例の欄を出さない', !/出題趣旨・採点実感の判例/.test(rel(st, { mondai: { paras: ['x'] } }, false)) && !/出題趣旨・採点実感の判例/.test(rel(st, null, false)));
+  check('「出題趣旨」「採点実感」を押すと、その資料のその段落へ送る', /act === 'caseJump'[\s\S]{0,80}st\.kind = el\.dataset\.kind;\s*st\.focusPara = Number\(el\.dataset\.pi\)/.test(edJs));
+  check('描くときに開いている科目の資料と解答中かを渡す', /examDocsRelatedHtml\(st, subjData, locked\)/.test(edJs));
+  // 採点実感を初めて開くと色分けの学習の表が届いて描き直す → 段落の目印が消えていた（v34.20 で直した）
+  check('目印を付けた直後に描き直しても、少しのあいだは目印を付け直す（見えていなければ送る）', /st\.lastFocus\.key === examDocsRenderKey\(\) && Date\.now\(\) - st\.lastFocus\.at < EXAM_DOCS_REFOCUS_MS/.test(edJs) && /!focus\.again \|\| !examDocsInView\(target\)/.test(edJs));
+  check('画面を押したら目印は付け直さない', /addEventListener\('click', \(e\) => \{\s*\/\/[^\n]*\n\s*examDocsState\.lastFocus = null;/.test(edJs));
 }
 
 console.log('\n■ 開いた条文の回数・お気に入り（v34.1）');

@@ -2236,6 +2236,22 @@ html { scrollbar-gutter: stable; }
   font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-strong);
   background: var(--tint-6); color: var(--text); cursor: pointer; box-shadow: none; text-align: left;
 }
+/* 出題趣旨・採点実感の判例（v34.20）：両方で指摘された判例は左に緑の線 */
+.examDocCases { margin-top: 12px; }
+.examDocCaseList { display: flex; flex-direction: column; gap: 4px; }
+.examDocCaseRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; border-left: 3px solid transparent; border-radius: 6px; }
+.examDocCaseRow.both { border-left-color: var(--exam-s); background: var(--tint-6); }
+.examDocCaseName {
+  flex: 1 1 260px; min-width: 0; text-align: left; font-size: 13px; padding: 2px 0; border: none; background: none; color: var(--text);
+  cursor: pointer; box-shadow: none; text-decoration: underline dotted; text-decoration-color: var(--exam-s); text-underline-offset: 2px;
+}
+.examDocCaseName.hit { text-decoration-style: solid; }
+.examDocCaseWhere { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.examDocCaseJump {
+  font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; cursor: pointer; box-shadow: none; background: var(--card-bg);
+}
+.examDocCaseJump.shushi { border: 1px solid var(--exam-s); color: var(--exam-s); }
+.examDocCaseJump.jikkan { border: 1px solid var(--exam-k); color: var(--exam-k); }
 .examYearLink { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; cursor: pointer; }
 /* 年度の一覧（進み具合） */
 .examDocHomeBar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
