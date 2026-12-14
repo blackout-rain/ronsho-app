@@ -335,6 +335,60 @@ function examRefsLinkifyCasesHtml(html) {
   }).join('');
 }
 
+// --- 過去問の資料：この年度・科目の出題趣旨・採点実感に出てくる判例（v34.20） ---
+// 「📚 この年度・科目の論証」の欄に並べる。subjData は年度の JSON の1科目（{ shushi: { paras }, jikkan: { paras } }）。
+// 同じ判例（裁判所の種類＋判決日が同じで、判例集が食い違わない）は、出題趣旨・採点実感の両方に出ても1つにまとめる。
+// 返す形：[{ key, rep, text, shushi: [段落の番号], jikkan: [段落の番号] }]。並びは出題趣旨に出た順、そのあとに採点実感だけのもの
+const EXAM_REFS_DOC_CASE_KINDS = ['shushi', 'jikkan'];
+function examRefsDocCases(subjData) {
+  const out = [];
+  EXAM_REFS_DOC_CASE_KINDS.forEach(kind => {
+    const doc = subjData && subjData[kind];
+    if (!doc || !Array.isArray(doc.paras)) return;
+    doc.paras.forEach((p, pi) => {
+      examRefsFindCases(p).forEach(c => {
+        let rec = out.find(x => x.key === c.key && examRefsRepCompatible(x.rep, c.rep));
+        if (!rec) {
+          rec = { key: c.key, rep: c.rep, text: c.text, shushi: [], jikkan: [] };
+          out.push(rec);
+        } else if (c.rep && !rec.rep) {
+          // 判例集まで書いてある引用のほうを見出しにする
+          rec.rep = c.rep;
+          rec.text = c.text;
+        }
+        if (!rec[kind].includes(pi)) rec[kind].push(pi);
+      });
+    });
+  });
+  return out;
+}
+// 判例の一覧の HTML。判例名を押すと判例の小さな画面（百選・判例タブ・ほかの年度）、
+// 「🎯 出題趣旨」「✍ 採点実感」を押すと、その資料のその段落へ送る（2回以上出ていれば最初の段落）
+function examRefsDocCasesHtml(cases) {
+  const list = cases || [];
+  const both = list.filter(c => c.shushi.length > 0 && c.jikkan.length > 0).length;
+  let html = '<div class="examDocCases"><div class="examDocRelatedTitle">⚖️ 出題趣旨・採点実感の判例（' + list.length + '件'
+    + (both > 0 ? '・うち両方で指摘 ' + both + '件' : '') + '）</div>';
+  if (list.length === 0) {
+    return html + '<div class="examDocRelatedNote">出題趣旨・採点実感に、判決日の書かれた判例は見つかりませんでした。</div></div>';
+  }
+  html += '<div class="examDocCaseList">' + list.map(c => {
+    const match = examRefsMatchCase(c.key, c.rep);
+    const hit = match.precedents.length > 0 || match.toc.length > 0;
+    let badge = '';
+    if (match.toc.length > 0) badge = '<span class="examCaseBadge">百選' + escapeHtml(match.toc[0].no) + '</span>';
+    else if (match.precedents.length > 0) badge = '<span class="examCaseBadge">⚖️</span>';
+    const jump = (kind, label) => c[kind].length === 0 ? '' : '<button type="button" class="examDocCaseJump ' + kind + '" data-act="caseJump" data-kind="' + kind + '" data-pi="' + c[kind][0] + '"'
+      + ' title="' + label + 'のこの判例の段落を開く">' + label + (c[kind].length > 1 ? '<span class="examRefChipCount">×' + c[kind].length + '</span>' : '') + '</button>';
+    return '<div class="examDocCaseRow' + (c.shushi.length > 0 && c.jikkan.length > 0 ? ' both' : '') + '">'
+      + '<button type="button" class="examDocCaseName' + (hit ? ' hit' : '') + '" data-act="caseRef" data-ck="' + escapeHtml(c.key) + '" data-rep="' + escapeHtml(c.rep) + '" title="この判例の百選・判例タブ・ほかの年度を見る">'
+      + escapeHtml(c.text) + badge + '</button>'
+      + '<span class="examDocCaseWhere">' + jump('shushi', '🎯 出題趣旨') + jump('jikkan', '✍ 採点実感') + '</span>'
+      + '</div>';
+  }).join('') + '</div>';
+  return html + '</div>';
+}
+
 // --- 判例の小さな画面（資料の下線・判例の一覧から開く） ---
 function examRefsModalRoot() {
   return typeof document !== 'undefined' ? document.getElementById('lawRefModalRoot') : null;

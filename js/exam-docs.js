@@ -684,7 +684,8 @@ function examDocsPanelHtml(st, data, kind, view, readMap, locked) {
   html += '</section>';
   return html;
 }
-function examDocsRelatedHtml(st) {
+// subjData：開いている科目の資料。locked：解答中（出題趣旨・採点実感を閉じている）
+function examDocsRelatedHtml(st, subjData, locked) {
   const list = typeof entries !== 'undefined' ? examDocsRelatedEntries(entries, st.examType, st.year, st.subject) : [];
   let html = '<div class="examDocRelated"><div class="examDocRelatedTitle">📚 この年度・科目の論証（' + list.length + '件）</div>';
   if (list.length === 0) {
@@ -692,6 +693,13 @@ function examDocsRelatedHtml(st) {
   } else {
     html += '<div class="examDocRelatedList">' + list.map(e =>
       '<button type="button" class="examDocRelatedItem" data-act="openEntry" data-title="' + escapeHtml(e.title) + '">' + escapeHtml(e.title) + '</button>').join('') + '</div>';
+  }
+  // 出題趣旨・採点実感で指摘された判例（v34.20、js/exam-refs.js）。両方に出たものは1つにまとめる
+  const hasDocs = !!(subjData && (subjData.shushi || subjData.jikkan));
+  if (hasDocs && typeof examRefsDocCases === 'function') {
+    html += locked
+      ? '<div class="examDocCases"><div class="examDocRelatedTitle">⚖️ 出題趣旨・採点実感の判例</div><div class="examDocRelatedNote">🔒 解答中は隠しています（書き終えると出ます）。</div></div>'
+      : examRefsDocCasesHtml(examRefsDocCases(subjData));
   }
   return html + '</div>';
 }
@@ -835,7 +843,7 @@ async function renderExamDocs() {
     html += examDocsPanelHtml(st, data, k, view, readMap, locked && k.id !== 'mondai');
   }
   if (typeof examMarksListHtml === 'function') html += examMarksListHtml(st, subjData, locked);
-  html += examDocsRelatedHtml(st);
+  html += examDocsRelatedHtml(st, subjData, locked);
   // 1列で読むときは、横に長くならないよう幅をおさえて中央に置く（v32.2）
   if (!side) html = '<div class="examDocReadCol">' + html + '</div>';
   els.view.innerHTML = html;
@@ -848,22 +856,41 @@ async function renderExamDocs() {
   els.view.dataset.renderedFor = examDocsRenderKey();
   if (prevScroll) examDocsRestoreScrolls(els.view, prevScroll);
   if (!side) examDocsAfterSwipe(els.view, swipeDir);
-  // 出題趣旨の一覧（条文・判例）から開いたときは、その段落まで送って目印を付ける
+  // 出題趣旨の一覧（条文・判例）から開いたときは、その段落まで送って目印を付ける。
+  // 採点実感を初めて開くと、色分けの学習の表が届いてすぐ描き直すので、少しのあいだは目印を付け直す（v34.20）
+  let focus = null;
   if (st.focusPara != null) {
-    const pi = st.focusPara;
+    focus = { pi: st.focusPara, mark: st.focusMark, key: examDocsRenderKey(), at: Date.now(), again: false };
     st.focusPara = null;
-    const panel = els.view.querySelector('.examDocPanel[data-kind="' + st.kind + '"]') || els.view;
-    const para = panel.querySelector('p[data-pi="' + pi + '"]');
-    // 「引いたところ」の一覧から開いたときは、そのマーカーに目印を付ける
-    const mark = st.focusMark != null && para ? para.querySelector('mark[data-mi="' + st.focusMark + '"]') : null;
     st.focusMark = null;
+    st.lastFocus = focus;
+  } else if (st.lastFocus && st.lastFocus.key === examDocsRenderKey() && Date.now() - st.lastFocus.at < EXAM_DOCS_REFOCUS_MS) {
+    focus = Object.assign({}, st.lastFocus, { again: true });
+  } else {
+    st.lastFocus = null;
+  }
+  if (focus) {
+    const panel = els.view.querySelector('.examDocPanel[data-kind="' + st.kind + '"]') || els.view;
+    const para = panel.querySelector('p[data-pi="' + focus.pi + '"]');
+    // 「引いたところ」の一覧から開いたときは、そのマーカーに目印を付ける
+    const mark = focus.mark != null && para ? para.querySelector('mark[data-mi="' + focus.mark + '"]') : null;
     const target = mark || para;
     if (target) {
       target.classList.add(mark ? 'examMarkFocus' : 'examDocFocus');
-      try { target.scrollIntoView({ block: 'center' }); } catch (e) {}
+      // 付け直しのときは、見えていなければだけ送る
+      if (!focus.again || !examDocsInView(target)) {
+        try { target.scrollIntoView({ block: 'center' }); } catch (e) {}
+      }
     }
   }
   examDocsUpdateTimer();
+}
+// 目印を付けた直後に描き直したとき、目印を付け直すあいだ（ミリ秒）。画面を押したら付け直さない
+const EXAM_DOCS_REFOCUS_MS = 4000;
+function examDocsInView(el) {
+  if (!el || !el.getBoundingClientRect || typeof window === 'undefined') return true;
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.top < (window.innerHeight || 0);
 }
 function examDocsRenderKey() {
   const st = examDocsState;
@@ -1105,6 +1132,14 @@ function examDocsHandleAction(el, evt) {
     if (typeof openExamCasePopup === 'function') openExamCasePopup(el.dataset.ck, el.dataset.rep || '', el.firstChild && el.firstChild.nodeValue ? el.firstChild.nodeValue : el.textContent);
     return;
   }
+  // 「この年度・科目の判例」の「🎯 出題趣旨」「✍ 採点実感」：その資料のその段落へ送る
+  if (act === 'caseJump') {
+    st.kind = el.dataset.kind;
+    st.focusPara = Number(el.dataset.pi);
+    st.message = '';
+    renderExamDocs();
+    return;
+  }
   if (act === 'openEntry') {
     if (typeof jumpToEntryByTitle === 'function') jumpToEntryByTitle(el.dataset.title);
     return;
@@ -1229,6 +1264,8 @@ function initExamDocsFeature() {
   const els = examDocsEls();
   if (!els.view || !els.view.addEventListener) return;
   els.view.addEventListener('click', (e) => {
+    // 画面を押したら、開いたときの目印は付け直さない（押した操作の描き直しで、送り直さないように）
+    examDocsState.lastFocus = null;
     if (!e.target || !e.target.closest) return;
     // 条文リンクは document の委任リスナーに任せる（ここでは止めない）
     if (e.target.closest('.lawRef')) return;
