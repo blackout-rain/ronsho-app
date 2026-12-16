@@ -1374,7 +1374,8 @@ console.log('\n■ 過去問の資料：段落の頭の字下げ・マーカー�
   check('解いている間は、出題趣旨・採点実感のマーカーの文を一覧に出さない', /二つ目/.test(lockedHtml) && !/本問は易しい/.test(lockedHtml) && /解き終えるまで隠しています/.test(lockedHtml), lockedHtml);
 
   // 加点事由のマーカー（v34.15〜）：採点実感だけで引ける4色目（紫）。v34.17 で出題趣旨から採点実感へ（ユーザーの指定）
-  eq('加点事由は採点実感だけで選べる色', ['mondai', 'shushi', 'jikkan'].map(k => mk('examMarksColorsFor')(k).map(c => c.id).join('')), ['ybp', 'ybp', 'ybpg']);
+  // v34.22 で「自分の注意点」（w）を出題趣旨・採点実感に足したので、その2つの並びにも w が入る
+  eq('加点事由は採点実感だけで選べる色', ['mondai', 'shushi', 'jikkan'].map(k => mk('examMarksColorsFor')(k).map(c => c.id).join('')), ['ybp', 'ybpw', 'ybpgw']);
   eq('加点事由を選んでいても、採点実感のほかでは黄で引く', ['jikkan', 'mondai', 'shushi'].map(k => mk('examMarksColorIn')('g', k)).concat(mk('examMarksColorIn')('b', 'mondai')), ['g', 'y', 'y', 'b']);
   eq('加点事由で引ける（保存の色は g）', apply([], 0, 0, 7, 'g'), [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }]);
   eq('加点事由のマーカーも、作り直しで場所がずれたら探し直して描く', JSON.parse(JSON.stringify(res(['はじめに。本問は易しい。'], [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }])))[0], { i: 0, c: 'g', t: '本問は易しい。', p: 0, s: 5, e: 12 });
@@ -1396,7 +1397,7 @@ console.log('\n■ 過去問の資料：段落の頭の字下げ・マーカー�
   mk('saveExamMarks')({ '新司法試験|7|民法|jikkan': [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }, { p: 0, s: 7, e: 18, c: 'y', t: '答案は不十分であった。' }] });
   const gSubj = { mondai: { paras: paras }, shushi: { paras: paras }, jikkan: { paras: paras } };
   const gList = mk('examMarksListHtml')(mk('examDocsState'), gSubj, false);
-  check('引いたところの一覧で、加点事由の数と札を出す', /採点実感（2件・うち加点事由 1件）/.test(gList) && /<span class="examMarkTag">加点事由<\/span><mark class="examMark examMark-g">本問は易しい。/.test(gList), gList);
+  check('引いたところの一覧で、加点事由の数と札を出す', /採点実感（2件・うち加点事由 1件）/.test(gList) && /<span class="examMarkTag examMarkTag-g">加点事由<\/span><mark class="examMark examMark-g">本問は易しい。/.test(gList), gList);
   const gLocked = mk('examMarksListHtml')(mk('examDocsState'), gSubj, true);
   check('解いている間は、加点事由の数も出さない', !/加点事由/.test(gLocked), gLocked);
   // v34.15・v34.16 で出題趣旨に引いた加点事由は、消さずにそのまま描く・一覧に出す（色を変える帯には加点事由を出さない）
@@ -1404,6 +1405,57 @@ console.log('\n■ 過去問の資料：段落の頭の字下げ・マーカー�
   const oldG = mk('examMarksListHtml')(mk('examDocsState'), gSubj, false);
   check('前の版で出題趣旨に引いた加点事由も、一覧に札つきで残る', /出題趣旨（1件・うち加点事由 1件）/.test(oldG) && /examMark-g">本問は易しい。/.test(oldG), oldG);
   eq('前の版で出題趣旨に引いた加点事由も、保存から消えない', mk('loadExamMarks')()['新司法試験|7|民法|shushi'][0].c, 'g');
+
+  // 自分の注意点のマーカー（v34.22〜）：出題趣旨・採点実感で引ける5色目。全年度の一覧にまとめる
+  eq('自分の注意点は出題趣旨・採点実感で引け、問題では黄で引く', ['mondai', 'shushi', 'jikkan'].map(k => mk('examMarksColorIn')('w', k)), ['y', 'w', 'w']);
+  eq('自分の注意点で引ける（保存の色は w）', apply([], 0, 7, 18, 'w'), [{ p: 0, s: 7, e: 18, c: 'w', t: '答案は不十分であった。' }]);
+  eq('文をタップして自分の注意点に塗り替える', tog(t1.list, 0, 12, 'w').list, [{ p: 0, s: 7, e: 18, c: 'w', t: '答案は不十分であった。' }]);
+  const wHtml = ph(paras[0], true, 0, [{ s: 7, e: 18, c: 'w', i: 0 }]);
+  check('自分の注意点のマーカーは examMark-w で描き、採点実感の色分け（注意点）の中にも入る', /<span class="examHlBad"><mark class="examMark examMark-w" data-mi="0">答案は不十分であった。<\/mark><\/span>/.test(wHtml), wHtml);
+  check('出題趣旨・採点実感のタブでは「自分の注意点」のボタンを出す', /data-c="w"[^>]*>自分の注意点<\/button>/.test(tv('y', ['shushi'])) && /data-c="w"[^>]*>自分の注意点<\/button>/.test(tv('y', ['jikkan'])));
+  check('問題のタブでは「自分の注意点」のボタンを出さず、選んでいたら黄に見せる', !/data-c="w"/.test(tv('w', ['mondai'])) && /examMark-y active/.test(tv('w', ['mondai'])), tv('w', ['mondai']));
+  check('3つ並べるときは「自分の注意点（出題趣旨・採点実感）」と出す', /自分の注意点（出題趣旨・採点実感）<\/button>/.test(tv('w', ['mondai', 'shushi', 'jikkan'])) && /自分の注意点は出題趣旨・採点実感だけで、ほかの資料では黄/.test(tv('w', ['mondai', 'shushi', 'jikkan'])), tv('w', ['mondai', 'shushi', 'jikkan']));
+  mk('localStorage.setItem("ronshoExamDocsViewV1", JSON.stringify({ mkColor: "w" }))');
+  eq('表示の好みに自分の注意点（w）を覚えられる', mk('loadExamDocsView()').mkColor, 'w');
+  mk('localStorage.removeItem("ronshoExamDocsViewV1")');
+  const css2 = read('style.css');
+  check('自分の注意点は、色分けの注意点（赤い地）と見分けられるよう下線も付ける', /\.examMark-w \{ background: var\(--exam-mark-w\); box-shadow: inset 0 -2px 0 var\(--exam-mark-w-line\); \}/.test(css2) && (css2.match(/--exam-mark-w:/g) || []).length === 3);
+  mk('saveExamMarks')({ '新司法試験|7|民法|jikkan': [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }, { p: 0, s: 7, e: 18, c: 'w', t: '答案は不十分であった。' }] });
+  const wList = mk('examMarksListHtml')(mk('examDocsState'), gSubj, false);
+  check('引いたところの一覧で、自分の注意点の数と札を出し、全年度の一覧へのボタンを置く', /採点実感（2件・うち加点事由 1件・自分の注意点 1件）/.test(wList) && /<span class="examMarkTag examMarkTag-w">自分の注意点<\/span><mark class="examMark examMark-w">答案は不十分/.test(wList) && /data-act="mkWarnAll"/.test(wList), wList);
+  check('解いている間は、自分の注意点の数も出さない', !/自分の注意点 1件/.test(mk('examMarksListHtml')(mk('examDocsState'), gSubj, true)));
+
+  // 全年度の一覧：科目の順→司法・予備→新しい年度→出題趣旨・採点実感→場所の順。ほかの色・壊れた値は入れない
+  const allMarks = {
+    '新司法試験|5|民法|jikkan': [{ p: 1, s: 0, e: 3, c: 'w', t: '民法R5実感' }],
+    '新司法試験|7|民法|shushi': [{ p: 2, s: 0, e: 3, c: 'w', t: '民法R7趣旨後' }, { p: 0, s: 0, e: 3, c: 'w', t: '民法R7趣旨前' }, { p: 0, s: 5, e: 8, c: 'y', t: '黄色' }],
+    '新司法試験|7|民法|jikkan': [{ p: 0, s: 0, e: 3, c: 'w', t: '民法R7実感' }],
+    '予備試験|8|民法|shushi': [{ p: 0, s: 0, e: 3, c: 'w', t: '予備民法' }],
+    '新司法試験|6|憲法|shushi': [{ p: 0, s: 0, e: 3, c: 'w', t: '憲法R6' }, { p: 0, s: 3, e: 1, c: 'w', t: '壊れた' }],
+    '壊れた鍵': [{ p: 0, s: 0, e: 3, c: 'w', t: 'x' }]
+  };
+  const col = JSON.parse(JSON.stringify(mk('examMarksCollect')(allMarks, 'w')));
+  eq('全年度の自分の注意点を、科目→試験→新しい年度→資料→場所の順に集める', col.map(x => x.t), ['憲法R6', '民法R7趣旨前', '民法R7趣旨後', '民法R7実感', '民法R5実感', '予備民法']);
+  eq('集めたものは、保存の鍵と並びの番号を持つ', [col[2].key, col[2].i, col[2].year, col[2].kind], ['新司法試験|7|民法|shushi', 0, 7, 'shushi']);
+  mk('saveExamMarks')(allMarks);
+  mk('examDocsState.mkWarnOpen = false;');
+  check('年度の一覧の画面の、全年度の自分の注意点（閉じているときは件数だけ）', /自分の注意点（全年度・6件）/.test(mk('examMarksWarnListHtml')(mk('examDocsState'), null)) && !/民法R5実感/.test(mk('examMarksWarnListHtml')(mk('examDocsState'), null)));
+  mk('examDocsState.mkWarnOpen = true;');
+  const wAll = mk('examMarksWarnListHtml')(mk('examDocsState'), null);
+  check('開くと、科目ごとに件数・年度・資料・文を出し、押すとその場所へ（mkWarnGo）', /憲法（1件）/.test(wAll) && /民法（5件）/.test(wAll) && /司法 令和7年 🎯出題趣旨/.test(wAll) && /予備 令和8年/.test(wAll) && /data-act="mkWarnGo" data-key="新司法試験\|7\|民法\|jikkan" data-mi="0"/.test(wAll) && wAll.indexOf('憲法R6') < wAll.indexOf('民法R7趣旨前'), wAll);
+  const wLock = mk('examMarksWarnListHtml')(mk('examDocsState'), { examType: '新司法試験', year: 7, subject: '民法' });
+  check('解いている年度・科目の自分の注意点は、文を隠す（ほかの年度は出す）', !/民法R7趣旨前/.test(wLock) && !/民法R7実感/.test(wLock) && /民法R5実感/.test(wLock) && /解き終えるまで隠しています/.test(wLock), wLock);
+  mk('saveExamMarks')({});
+  check('自分の注意点がまだ無いときは、引き方を書く', /まだありません/.test(mk('examMarksWarnListHtml')(mk('examDocsState'), null)));
+  // 一覧から開いたとき：資料を作り直して段落がずれていても、文を探してその場所に目印を付ける
+  mk('saveExamMarks')({ '新司法試験|7|民法|shushi': [{ p: 0, s: 0, e: 3, c: 'y', t: '黄色' }, { p: 0, s: 0, e: 7, c: 'w', t: '本問は易しい。' }] });
+  mk('examDocsState.examType = "新司法試験"; examDocsState.year = 7; examDocsState.subject = "民法"; examDocsState.kind = "shushi"; examDocsState.docParas = { shushi: ["前書き", "はじめに。本問は易しい。"] }; examDocsState.focusMarkFind = 1; examDocsState.focusPara = null;');
+  mk('examMarksFindFocus(examDocsState)');
+  eq('全年度の一覧から開くと、そのマーカーの段落・番号に目印を付ける', [mk('examDocsState.focusPara'), mk('examDocsState.focusMark'), mk('examDocsState.focusMarkFind')], [1, 1, null]);
+  const ed = read('js/exam-docs.js');
+  check('資料を開くとき、段落を覚えた後で一覧から選んだマーカーの場所を探す', ed.indexOf('examMarksFindFocus(st)') > ed.indexOf('st.docParas = {}') && ed.indexOf('examMarksFindFocus(st)') < ed.indexOf('let focus = null'));
+  check('年度の一覧の画面に、全年度の自分の注意点を出す', /examMarksWarnListHtml\(st, loadExamPractice\(\)\)/.test(ed));
+  mk('saveExamMarks')({});
 }
 
 console.log('\n■ 採点実感の色分けの手直しと学習（v34.7）');

@@ -41,6 +41,8 @@ html {
   --exam-mark-b: #b8e1ff;
   --exam-mark-p: #ffc6df;
   --exam-mark-g: #dccbff;
+  --exam-mark-w: #ffc078;
+  --exam-mark-w-line: #e8590c;
   --exam-q: #1d5fd1;
   --exam-s: #0f8a6a;
   --exam-k: #b4570f;
@@ -85,6 +87,8 @@ html {
     --exam-mark-b: #1e4d7a;
     --exam-mark-p: #6f2a4c;
     --exam-mark-g: #52407e;
+    --exam-mark-w: #84470f;
+    --exam-mark-w-line: #ff922b;
     --exam-q: #7fb0ff;
     --exam-s: #4fd1aa;
     --exam-k: #f0a160;
@@ -127,6 +131,8 @@ html {
   --exam-mark-b: #1e4d7a;
   --exam-mark-p: #6f2a4c;
   --exam-mark-g: #52407e;
+  --exam-mark-w: #84470f;
+  --exam-mark-w-line: #ff922b;
   --exam-q: #7fb0ff;
   --exam-s: #4fd1aa;
   --exam-k: #f0a160;
@@ -2334,7 +2340,9 @@ mark.examMark { color: inherit; border-radius: 2px; padding: 0; cursor: pointer;
 .examMark-b { background: var(--exam-mark-b); }
 .examMark-p { background: var(--exam-mark-p); }
 .examMark-g { background: var(--exam-mark-g); }
+.examMark-w { background: var(--exam-mark-w); box-shadow: inset 0 -2px 0 var(--exam-mark-w-line); }
 .examMarkTag { display: inline-block; font-size: 10.5px; font-weight: 800; padding: 0 6px; margin-right: 4px; border-radius: 999px; background: var(--exam-mark-g); vertical-align: 1px; }
+.examMarkTag-w { background: var(--exam-mark-w); }
 mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .examMarkTapOn .examDocBody p { cursor: pointer; }
 .examMarkTools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; margin: -2px 0 10px; padding: 6px 8px; border-radius: 8px; background: var(--tint-6); }
@@ -2377,6 +2385,11 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .examMarkLost { display: block; font-size: 11px; color: var(--text-secondary); }
 .examMarkItemDel { flex: 0 0 auto; font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card-bg); color: var(--text-secondary); cursor: pointer; box-shadow: none; }
 .examMarkItemDel.armed { background: #b42318; border-color: #b42318; color: #fff; }
+.examMarkListMore { margin-top: 8px; }
+/* 全年度の自分の注意点（年度の一覧の画面、v34.22〜） */
+.examMarkWarnList { margin: 4px 0 14px; border-top: none; padding: 8px 10px; border-radius: 10px; background: var(--tint-6); }
+.examMarkWarnSubj { color: var(--text); }
+.examMarkWhere { display: block; font-size: 11px; font-weight: 700; color: var(--text-secondary); }
 /* ▲▲▲ 過去問の資料 ここまで ▲▲▲ */
 
 /* 出題趣旨で指摘された条文・判例のつながり（js/exam-refs.js、v33.0〜） */
