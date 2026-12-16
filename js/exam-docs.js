@@ -742,19 +742,25 @@ function examDocsSwipeTo(kind, dir) {
   st.kind = kind;
   st.message = '';
   st.swipeDir = dir;
+  // 読んでいた位置（ページの縦の位置）を覚えておき、描き直したあとに同じ位置へ戻す（v34.21）
+  st.swipeScrollY = examDocsPageScrollY();
   renderExamDocs();
 }
-// 切り替えたら、新しい資料の頭（タブ）が見えるところまで戻し、横から入ってくる動きを付ける
-function examDocsAfterSwipe(view, dir) {
+function examDocsPageScrollY() {
+  if (typeof window === 'undefined') return null;
+  const y = window.scrollY != null ? window.scrollY : window.pageYOffset;
+  return typeof y === 'number' && isFinite(y) ? y : null;
+}
+// 切り替えたら、横から入ってくる動きを付ける。ページの位置はスワイプした時のまま（v34.21）。
+// v34.13 ではタブが見えるところまで戻していたが、読んでいる途中でページの上へ飛ぶので、やめた。
+// 描き直しで中身の高さが変わってもブラウザが位置をずらさないよう、覚えておいた位置へ明示的に戻す
+// （新しい資料が短いときは、ブラウザがいちばん下までに収める）
+function examDocsAfterSwipe(view, dir, scrollY) {
   if (!dir || !view || !view.querySelector) return;
   const panel = view.querySelector('.examDocPanel');
   if (panel && panel.classList) panel.classList.add(dir === 'next' ? 'examDocSwipeNext' : 'examDocSwipePrev');
-  const tabs = view.querySelector('.examDocKindTabs');
-  if (tabs && tabs.getBoundingClientRect && typeof window !== 'undefined' && window.scrollBy) {
-    const sticky = view.querySelector('.examDocPracticeRun, .examDocPracticeOther');
-    const top = (sticky && sticky.getBoundingClientRect ? sticky.getBoundingClientRect().bottom : 0) + 8;
-    const r = tabs.getBoundingClientRect();
-    if (r.top < top) window.scrollBy(0, r.top - top);
+  if (typeof scrollY === 'number' && typeof window !== 'undefined' && window.scrollTo && examDocsPageScrollY() !== scrollY) {
+    window.scrollTo(window.scrollX || 0, scrollY);
   }
 }
 
@@ -765,7 +771,9 @@ async function renderExamDocs() {
   const st = examDocsState;
   // スワイプで切り替えたときの向き（描き終えたら動きを付ける。描けなかったときに次の描き直しへ持ち越さない）
   const swipeDir = st.swipeDir;
+  const swipeScrollY = st.swipeScrollY;
   st.swipeDir = null;
+  st.swipeScrollY = null;
   // 色分けを直す文を選んでいたら閉じる（描き直すと、選んだ文の印も、どの資料の文かも変わりうるため）
   if (typeof examHlHideBar === 'function') examHlHideBar();
   const prevScroll = els.view.dataset.renderedFor === examDocsRenderKey() ? examDocsPanelScrolls(els.view) : null;
@@ -855,7 +863,7 @@ async function renderExamDocs() {
   }
   els.view.dataset.renderedFor = examDocsRenderKey();
   if (prevScroll) examDocsRestoreScrolls(els.view, prevScroll);
-  if (!side) examDocsAfterSwipe(els.view, swipeDir);
+  if (!side) examDocsAfterSwipe(els.view, swipeDir, swipeScrollY);
   // 出題趣旨の一覧（条文・判例）から開いたときは、その段落まで送って目印を付ける。
   // 採点実感を初めて開くと、色分けの学習の表が届いてすぐ描き直すので、少しのあいだは目印を付け直す（v34.20）
   let focus = null;

@@ -1157,6 +1157,18 @@ console.log('\n■ 過去問の資料：表示・色分け・読んだ印・論�
     eq('短い・縦に長い・ゆっくりの動きは切り替えない', [sw('mondai', -40, 0, 200, all), sw('mondai', -80, 60, 200, all), sw('mondai', -80, 0, 1500, all)], [null, null, null]);
     eq('資料の入っていないタブは飛ばす（予備試験の採点実感・未公表の出題趣旨）', [sw('shushi', -80, 0, 200, ['mondai', 'shushi']), sw('mondai', -80, 0, 200, ['mondai', 'jikkan']), sw('jikkan', 80, 0, 200, ['mondai', 'jikkan'])], [null, 'jikkan', 'mondai']);
     eq('タブが無い（3つ並べて読む）ときは切り替えない', sw('mondai', -80, 0, 200, []), null);
+    // スワイプで切り替えても、ページの位置はそのまま（v34.21。v34.13 はタブが見えるところまで上へ戻していた）
+    ex('globalThis.__scrolls = []; window.scrollX = 0; window.scrollY = 1200; window.scrollTo = (x, y) => { __scrolls.push([x, y]); window.scrollY = y; }; window.scrollBy = (x, y) => { __scrolls.push(["by", x, y]); };');
+    ex('globalThis.__panel = { classList: { list: [], add(c) { this.list.push(c); } } }; globalThis.__fakeView = { querySelector: (q) => q === ".examDocPanel" ? __panel : { getBoundingClientRect: () => ({ top: -900, bottom: -860 }) } };');
+    ex('examDocsAfterSwipe(__fakeView, "next", 1200)');
+    eq('位置が変わっていなければ動かさない（上へ戻さない）', ex('JSON.stringify(__scrolls)'), '[]');
+    eq('横から入ってくる動きは付ける', ex('__panel.classList.list.slice()'), ['examDocSwipeNext']);
+    ex('window.scrollY = 300; examDocsAfterSwipe(__fakeView, "prev", 1200)');
+    eq('描き直しで位置がずれたら、スワイプした時の位置へ戻す', ex('JSON.stringify(__scrolls)'), '[[0,1200]]');
+    ex('__scrolls.length = 0; window.scrollY = 300; examDocsAfterSwipe(__fakeView, null, 1200)');
+    eq('スワイプでない描き直しでは位置にさわらない', ex('JSON.stringify(__scrolls)'), '[]');
+    ex('delete window.scrollTo; delete window.scrollBy; delete window.scrollY; delete window.scrollX;');
+    check('スワイプした時に位置を覚えておく', /st\.swipeScrollY = examDocsPageScrollY\(\);\s*renderExamDocs\(\);/.test(read('js/exam-docs.js')));
     const ign = ex('EXAM_DOCS_SWIPE_IGNORE');
     check('ボタン・入力欄・リンク・横に送れる表の上から始めたスワイプは切り替えない', ['button', 'select', 'input', '.lawRef', '.examDocTableWrap'].every(x => ign.split(/,\s*/).includes(x)));
   }
