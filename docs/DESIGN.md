@@ -28,6 +28,7 @@
 - `node tools/device-test/run.js [端末名の一部]` … Playwright で iPad（縦・横）・iPad Pro 11・iPhone 15 を **WebKit（Safariと同じエンジン）**、パソコンを Chromium で開き、起動・バージョン表示・全タブの切り替え・横のはみ出し・Service Worker・オフラインでの再表示・localStorage の保存・画面のエラーを確かめる。画面写真は `tools/device-test/out/`（git管理外）。`HEADED=1` で画面を出して動きを見られる。
   - 本物のクラウド同期（GAS）・Googleログインへの通信は止めてある（実データを触らないため）。ログイン・同期は `redirect_uri` が本番URL固定のため、ローカルでは確かめられない。
   - 必要なもの：`npm i -g playwright && npx playwright install webkit chromium`。
+  - Claude Code のクラウドの作業環境（「ronsho-app」）では、Chromium は最初から入っていて、WebKit は setup script が入れる（`cdn.playwright.dev`・`playwright.download.prss.microsoft.com` を許可済み）。入っていなければ、入っている Playwright と同じ版で `node /opt/node-tools/node_modules/playwright/cli.js install-deps webkit` → `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers node /opt/node-tools/node_modules/playwright/cli.js install webkit`（`npx playwright install` は別の版を入れて Chromium が見つからなくなるので使わない）。
   - WebKit でも、iPad実機の「ホーム画面アプリ」特有の動き（読み上げと音の取り合い・画面オフ・Media Session の指示など）は再現できない。読み上げの不具合は引き続き実機の「🔧 読み上げの記録」で確かめる。
 
 ## 3. 条文（js/lawref.js）
