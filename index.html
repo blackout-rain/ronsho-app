@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>論証集アプリ v35.0（「✍️ 書く」：論証を印刷と同じ見た目で書き、A4横2段で印刷）</title>
+<title>論証集アプリ v35.1（「✍️ 書く」：印刷の見本は押したときだけ・書く欄を全幅に・中央の線なし）</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0057e7">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,7 +25,7 @@ try {
 <script src="vendor/jszip/jszip.min.js"></script><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.0</span></h1>
+<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.1</span></h1>
 <div id="status"></div>
 <div id="syncConflictBanner" class="syncConflictBanner"></div>
 <div id="backupReminderBanner" class="backupReminderBanner"></div>
@@ -103,7 +103,7 @@ try {
 <div id="writeWrap" class="writeWrap">
 <div id="writeEditor" class="writeEditor"></div>
 <div id="writePreviewPane" class="writePreviewPane">
-<div class="writePreviewHead"><b>印刷の見本（A4横・中央に線）</b> <span id="writePageCount"></span>
+<div class="writePreviewHead"><b>印刷の見本（A4横・2段）</b> <span id="writePageCount"></span>
 <label><input type="checkbox" id="writeImportantOnlyChk"> ★★以上だけ</label>
 <label><input type="checkbox" id="writeExcludeMemorizedChk"> 暗記済みを除く</label></div>
 <div id="writePreview"></div>

@@ -147,11 +147,19 @@ async function testDevice(dev) {
       check(/color:#ff00ff;background-color:#ffff00;"><b>無過失<\/b>/.test(nh), '「書く」：選んだ字に文字の色・背景の色が付いて保存される', nh);
       const overflowW = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       check(overflowW <= 1, '「書く」：画面が横にはみ出さない', `${overflowW}px はみ出し`);
+      // v35.1：見本は押したときだけ。書く欄は全幅
+      const before = await page.evaluate(() => {
+        const ed = document.getElementById('writeEditor'), pane = document.getElementById('writePreviewPane'), wrap = document.getElementById('writeWrap');
+        return { paneShown: pane.offsetParent !== null, edW: ed.getBoundingClientRect().width, wrapW: wrap.getBoundingClientRect().width };
+      });
+      check(!before.paneShown && before.edW >= before.wrapW - 1, '「書く」：はじめは印刷の見本を出さず、書く欄が全幅', JSON.stringify(before));
       const sw = page.locator('#writeViewSwitch button[data-view="preview"]');
-      if (await sw.isVisible()) await tap(sw);
+      await tap(sw);
       await page.waitForTimeout(900);
       const pages = await page.evaluate(() => document.querySelectorAll('#writePreview .wpPageWrap').length);
       check(pages >= 1, '「書く」：印刷の見本が出る', `${pages}ページ`);
+      const rule = await page.evaluate(() => { const c = document.querySelector('#writePreview .wpCols'); return c ? getComputedStyle(c).columnRuleStyle : 'none'; });
+      check(rule === 'none', '「書く」：見本の中央に線が出ない', rule);
       await page.screenshot({ path: path.join(dir, '50_書く.png') });
       await page.evaluate(() => localStorage.removeItem('ronshoEntries'));
     }
