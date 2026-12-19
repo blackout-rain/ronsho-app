@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>論証集アプリ v34.24（採点実感の色分けをやめ、マーカーに加点・注意点）</title>
+<title>論証集アプリ v35.0（「✍️ 書く」：論証を印刷と同じ見た目で書き、A4横2段で印刷）</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0057e7">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,7 +25,7 @@ try {
 <script src="vendor/jszip/jszip.min.js"></script><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v34.24</span></h1>
+<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.0</span></h1>
 <div id="status"></div>
 <div id="syncConflictBanner" class="syncConflictBanner"></div>
 <div id="backupReminderBanner" class="backupReminderBanner"></div>
@@ -34,6 +34,7 @@ try {
 <div class="tabs">
 <button class="tabBtn active" data-page="studyPage">🏠 ホーム</button>
 <button class="tabBtn" data-page="entryListPage">📚 論証一覧</button>
+<button class="tabBtn" data-page="writePage">✍️ 書く</button>
 <button class="tabBtn" data-page="quizPage">📝 問題演習</button>
 <button class="tabBtn" data-page="speechPage">🔊 読み上げ</button>
 <button class="tabBtn" data-page="calendarPage">📅 カレンダー</button>
@@ -82,6 +83,34 @@ try {
 <div id="tableWrap"></div>
 </div>
 <!-- ▲▲▲ 新規追加：論証一覧タブ ここまで ▲▲▲ -->
+<!-- ▼▼▼ 「✍️ 書く」（v35.0〜。js/write.js） ▼▼▼ -->
+<div id="writePage" class="page">
+<div class="writeIntro">印刷と同じ見た目のまま、ここに直接書きます。<b>論証の間の空行・見出しはアプリが入れる</b>ので、書くのは論証の中身だけ。本文の文字を選んで色を付けられます（★・年度・参照の色は自動）。書いた内容は保存され、同期でほかの端末にも届きます。</div>
+<div class="writeControls">
+<label>科目 <select id="writeSubjectSelect"></select></label>
+<label>分野 <select id="writeCatSelect"></select></label>
+</div>
+<div id="writeTools" class="writeTools">
+<span id="writeFgColors" class="writeToolGroup"></span>
+<span id="writeBgColors" class="writeToolGroup"></span>
+<button type="button" id="writeSortBtn">条文の順に整える</button>
+<button type="button" id="writeUndoBtn" disabled>元に戻す</button>
+<button type="button" id="writePrintBtn">🖨 印刷（A4横）</button>
+<button type="button" id="writeDocxBtn">📄 .docx に書き出す</button>
+</div>
+<div id="writeNotice"></div>
+<div id="writeViewSwitch" class="writeViewSwitch"><button type="button" data-view="edit" class="active">✍️ 書く</button><button type="button" data-view="preview">🖨 印刷の見本</button></div>
+<div id="writeWrap" class="writeWrap">
+<div id="writeEditor" class="writeEditor"></div>
+<div id="writePreviewPane" class="writePreviewPane">
+<div class="writePreviewHead"><b>印刷の見本（A4横・中央に線）</b> <span id="writePageCount"></span>
+<label><input type="checkbox" id="writeImportantOnlyChk"> ★★以上だけ</label>
+<label><input type="checkbox" id="writeExcludeMemorizedChk"> 暗記済みを除く</label></div>
+<div id="writePreview"></div>
+</div>
+</div>
+</div>
+<!-- ▲▲▲ 「✍️ 書く」ここまで ▲▲▲ -->
 <div id="quizPage" class="page">
 <div class="filterRow">
 <div id="subjectTabsQuiz" class="subjectTabs"></div>
@@ -576,6 +605,7 @@ try {
 <script src="js/theme.js"></script>
 <script src="js/duplicate-check.js"></script>
 <script src="js/entry-edit.js"></script>
+<script src="js/write.js"></script>
 <script src="js/study-table.js"></script>
 <script src="js/quiz.js"></script>
 <script src="js/speech.js"></script>

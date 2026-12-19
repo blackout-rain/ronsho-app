@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ronsho-app-cache-v264';
+const CACHE_NAME = 'ronsho-app-cache-v265';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const PRECACHE_URLS = [
   './js/theme.js',
   './js/duplicate-check.js',
   './js/entry-edit.js',
+  './js/write.js',
   './js/study-table.js',
   './js/quiz.js',
   './js/speech.js',
