@@ -1668,7 +1668,29 @@ html.speechDarkActive { scrollbar-gutter: auto; } /* パソコンでスクロー
 .past-log-table .pastLogRound { text-align: center; font-size: 14px; }
 .past-log-table .pastDelCol { display: none; }
 .past-log-table.pastLogDeleting .pastDelCol { display: table-cell; }
-.past-log-table .pastMemoCell { min-width: 6em; }
+.past-log-table .pastMemoCell { min-width: 6em; max-width: 16em; padding: 2px 4px; }
+/* 感想（v34.23〜）：表には1行だけ。押すと書く画面 */
+.past-log-table .pastMemoBtn {
+  display: block; width: 100%; max-width: 16em; min-height: 26px; padding: 3px 4px; border: none; background: none; box-shadow: none;
+  color: var(--text); font-size: 12px; font-weight: normal; text-align: left; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px;
+}
+.past-log-table .pastMemoBtn:hover { background: var(--tint-6); }
+.past-log-table .pastMemoBtn.empty { color: var(--text-secondary); opacity: .6; }
+.pastMemoBox { max-width: 640px; }
+.pastMemoTextarea {
+  width: 100%; box-sizing: border-box; min-height: 10em; resize: vertical; padding: 8px 10px;
+  font-size: 16px; line-height: 1.7; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--card-bg); color: var(--text);
+}
+.pastMemoFoot { display: flex; justify-content: flex-end; gap: 8px; }
+.pastMemoFoot button { padding: 6px 16px; font-size: 14px; border-radius: 999px; cursor: pointer; }
+.pastMemoFoot .pastMemoSave { background: #0057e7; color: #fff; border: 1px solid #0057e7; font-weight: 700; }
+.pastMemoFoot .pastMemoCancel { background: var(--card-bg); color: var(--text-secondary); border: 1px solid var(--border-strong); }
+/* 学習カレンダー：過去問の感想 */
+.calMemoMark { font-size: 11px; }
+.calExamMemo { margin: 4px 0 2px 1.6em; padding: 4px 8px; border-left: 3px solid #0057e7; background: var(--tint-6); white-space: pre-wrap; font-size: 13px; line-height: 1.7; }
+.editExamMemoBtn { margin-left: 10px; font-size: 12px; cursor: pointer; }
 .pastDelToggleBtn { margin-left: 6px; }
 .pastDelToggleBtn.active { background: #e05555; border-color: #e05555; color: #fff; }
 .pastPrepCell { white-space: nowrap; }
