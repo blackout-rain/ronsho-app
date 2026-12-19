@@ -590,11 +590,14 @@ document.querySelectorAll('.tabBtn').forEach(btn => {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(btn.dataset.page).classList.add('active');
+    // 「✍️ 書く」から離れるとき、書きかけを保存し、ほかの画面を新しくする
+    if (btn.dataset.page !== 'writePage' && typeof writeFlushOnLeave === 'function') writeFlushOnLeave();
     if (btn.dataset.page === 'calendarPage') { renderCalendar(); renderTrendChart(); }
     if (btn.dataset.page === 'quizPage') renderQuizPage();
     if (btn.dataset.page === 'precedentPage') renderPrecedentPage();
     if (btn.dataset.page === 'bookPage' && typeof renderBookPage === 'function') renderBookPage();
     if (btn.dataset.page === 'lawStockPage' && typeof renderLawStockPage === 'function') renderLawStockPage();
+    if (btn.dataset.page === 'writePage' && typeof renderWritePage === 'function') renderWritePage();
     if (btn.dataset.page === 'settingsPage') settingsPageRenderers.forEach(fn => fn());
     if (btn.dataset.page === 'speechPage') {
       renderSpeechSubjectSelect();
@@ -661,6 +664,14 @@ csvSubjectFilter.addEventListener('change', () => {
 function runListToText(runList) {
   return runList.map(r => r.text).join('');
 }
+// 【法律行為】のような項目の行（行全体が【】で、短いもの）
+function isSectionLine(text) {
+  const t = String(text || '').trim();
+  return /^【[^【】]{1,30}】$/.test(t);
+}
+function sectionLineName(text) {
+  return String(text || '').trim().replace(/^【|】$/g, '').trim();
+}
 function isTitleLine(runList) {
   return /^[★☆]+/.test(runListToText(runList).trim());
 }
@@ -677,6 +688,15 @@ function docxColorValToHex(val) {
   if (v === '000000' || v === 'auto') return null;
   return sanitizeHexColor('#' + val);
 }
+// Wordの蛍光ペン（w:highlight）の色名を色に変換する
+const DOCX_HIGHLIGHT_COLORS = {
+  yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff', blue: '#0000ff', red: '#ff0000',
+  darkBlue: '#000080', darkCyan: '#008080', darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000',
+  darkYellow: '#808000', darkGray: '#808080', lightGray: '#c0c0c0', black: '#000000'
+};
+function docxHighlightToHex(val) {
+  return Object.prototype.hasOwnProperty.call(DOCX_HIGHLIGHT_COLORS, val) ? DOCX_HIGHLIGHT_COLORS[val] : null;
+}
 function escapeHtml(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
@@ -689,8 +709,9 @@ function buildBodyHtml(bodyRunLines) {
       const escaped = escapeHtml(text);
       let content = (r.bold && r.color) ? '<b>' + escaped + '</b>' : escaped;
       const safeColor = sanitizeHexColor(r.color);
-      if (safeColor) {
-        content = '<span style="color:' + safeColor + ';">' + content + '</span>';
+      const safeBg = sanitizeHexColor(r.bg);
+      if (safeColor || safeBg) {
+        content = '<span style="' + (safeColor ? 'color:' + safeColor + ';' : '') + (safeBg ? 'background-color:' + safeBg + ';' : '') + '">' + content + '</span>';
       }
       lineHtml += content;
       isFirstRun = false;
@@ -725,6 +746,7 @@ function extractEntries(paraRuns) {
   const n = paraRuns.length;
   let currentSubject = '';
   let currentCategory = '';
+  let currentSection = '';
   while (i < n) {
     const lineText = runListToText(paraRuns[i]).trim();
     if (SECTION_STOP_WORDS.includes(lineText)) break;
@@ -734,27 +756,36 @@ function extractEntries(paraRuns) {
       const maybeCategory = combinedMatch[2].replace(/[\s\u3000]/g, '').trim();
       if (isSubjectLine(maybeSubject)) currentSubject = normalizeSubjectName(maybeSubject);
       if (maybeCategory) currentCategory = maybeCategory;
+      currentSection = '';
       i++;
       continue;
     }
     if (/^[<＜](.+)[>＞]$/.test(lineText)) {
       const m = lineText.match(/^[<＜](.+)[>＞]$/);
       currentCategory = m[1].replace(/[\s\u3000]/g, '').trim();
+      currentSection = '';
       i++;
       continue;
     }
     if (isPlainCategoryLine(lineText)) {
       currentCategory = lineText.replace(/[\s\u3000]/g, '').trim();
+      currentSection = '';
       i++;
       continue;
     }
     if (isSubjectLine(lineText.replace(/[\s\u3000]/g, '').trim())) {
       currentSubject = normalizeSubjectName(lineText.replace(/[\s\u3000]/g, '').trim());
+      currentSection = '';
+      i++;
+      continue;
+    }
+    if (isSectionLine(lineText)) {
+      currentSection = sectionLineName(lineText);
       i++;
       continue;
     }
     if (isTitleLine(paraRuns[i])) {
-      const { title, yearTokensColored, importance } = parseTitleLineRuns(paraRuns[i]);
+      const { title, yearTokensColored, importance, yearLine } = parseTitleLineRuns(paraRuns[i]);
       const yearStr = buildFilteredYearStr(yearTokensColored);
       // 見出し行に #f92269 で書かれた文字（例：趣旨182,合格173）は出典として自動登録する
       const sourceStr = buildSourceFromTokens(yearTokensColored);
@@ -768,6 +799,8 @@ function extractEntries(paraRuns) {
         if (SECTION_STOP_WORDS.includes(nxtText)) break;
         if (/^[<＜].+[>＞]$/.test(nxtText)) break;
         if (isPlainCategoryLine(nxtText) || isSubjectLine(nxtText)) break;
+        // 【代理】などの項目の行は、前の論証の本文に入れない（v35.0〜。前は本文の最後の行になっていた）
+        if (isSectionLine(nxtText)) break;
         const cleaned = nxtText.replace(/^[\s\u3000]+/, '').trim();
         bodyLines.push(cleaned);
         bodyRunLines.push(paraRuns[i]);
@@ -776,7 +809,7 @@ function extractEntries(paraRuns) {
       const body = bodyLines.join('\n');
       const bodyHtml = buildBodyHtml(bodyRunLines);
       const resolvedSubject = currentSubject || inferSubjectFromCategory(currentCategory);
-      const newEntry = { title: title, body: body, bodyHtml: bodyHtml, year: yearStr, category: currentCategory, subject: resolvedSubject, importance: importance };
+      const newEntry = { title: title, body: body, bodyHtml: bodyHtml, year: yearStr, yearLine: yearLine || '', category: currentCategory, section: currentSection, subject: resolvedSubject, importance: importance };
       if (sourceStr) newEntry.source = sourceStr;
       out.push(newEntry);
       continue;
@@ -841,10 +874,14 @@ function parseTitleLineRuns(runList) {
   if (current.length) segments.push(current);
   const title = segments.length > 0 ? segments[0].map(c => c.ch).join('').trim() : '';
   const yearTokensColored = [];
+  // 年度の欄を書いてあったとおりの字で残す（「✍️ 書く」の年度の欄・印刷に使う。v35.0〜）。
+  // 区切り（全角スペース）ごとに「,」でつなぎ、出典の色の字は除く
+  const yearLineSegs = [];
   for (let s = 1; s < segments.length; s++) {
     const seg = segments[s];
     const segText = seg.map(c => c.ch).join('').trim();
     const groupIsSu = segText.startsWith('ス');
+    const segTokens = [];
     let tokChars = [];
     const flushToken = () => {
       if (tokChars.length === 0) return;
@@ -852,6 +889,7 @@ function parseTitleLineRuns(runList) {
       if (text === '') { tokChars = []; return; }
       const coloredChar = tokChars.find(c => c.color) || tokChars[0];
       yearTokensColored.push({ text: text, color: coloredChar.color || null, groupIsSu: groupIsSu });
+      if (!isSourceColor(coloredChar.color)) segTokens.push(text);
       tokChars = [];
     };
     for (const c of seg) {
@@ -862,8 +900,9 @@ function parseTitleLineRuns(runList) {
       }
     }
     flushToken();
+    if (segTokens.length) yearLineSegs.push(segTokens.join(','));
   }
-  return { title, yearTokensColored, importance };
+  return { title, yearTokensColored, importance, yearLine: yearLineSegs.join('\u3000') };
 }
 // 出典として扱う文字色（Wordの見出し行でこの色の文字を出典に自動登録する）
 const SOURCE_TEXT_COLOR = '#f92269';
@@ -940,7 +979,11 @@ async function parseSingleFile(file) {
       const color = colorEls.length > 0 ? docxColorValToHex(colorEls[0].getAttribute('w:val')) : null;
       const boldEls = r.getElementsByTagName('w:b');
       const bold = boldEls.length > 0 && boldEls[0].getAttribute('w:val') !== '0' && boldEls[0].getAttribute('w:val') !== 'false';
-      runList.push({ text: text, color: color, bold: bold });
+      const hlEls = r.getElementsByTagName('w:highlight');
+      const shdEls = r.getElementsByTagName('w:shd');
+      const bg = (hlEls.length > 0 ? docxHighlightToHex(hlEls[0].getAttribute('w:val')) : null)
+        || (shdEls.length > 0 ? docxColorValToHex(shdEls[0].getAttribute('w:fill')) : null);
+      runList.push({ text: text, color: color, bold: bold, bg: (bg && bg.toLowerCase() !== '#ffffff') ? bg : null });
     }
     paraRuns.push(runList);
   }
@@ -1038,6 +1081,14 @@ async function handleFiles(files) {
     // 再読み込みでタイトルや本文が少し変わった論証も学習記録が0件に
     // 戻らないよう、内容が近い論証を探して学習記録を引き継ぐ
     const oldTouchedEntries = entries.filter(e => touchedSubjects.has(e.subject || 'その他'));
+    // 「✍️ 書く」で書いた・直した論証は、取り込むと置き換わる（v35.0〜）。黙って消さないよう確かめる
+    const writtenCount = oldTouchedEntries.filter(e => e.editedAt).length;
+    if (writtenCount > 0 && !confirm('この科目には「✍️ 書く」で書いた・直した論証が' + writtenCount + '件あります。\n取り込むと、科目の中身はファイルの内容に置き換わります（学習記録は引き継ぎます）。\n取り込みますか？')) {
+      status.textContent = '取り込みをやめました（「✍️ 書く」で書いた内容はそのままです）。';
+      renderAll();
+      resumeSync();
+      return;
+    }
     const carriedOverCount = (typeof carryOverStudyLogOnReimport === 'function')
       ? carryOverStudyLogOnReimport(oldTouchedEntries, newEntries)
       : 0;
@@ -1300,6 +1351,7 @@ function highlightSearch(html, query) {
   }).join('');
 }
 function renderAll(preserveQuiz) {
+  if (typeof writeRefreshIfVisible === 'function') writeRefreshIfVisible();
   renderSubjectTabs();
   renderStudyTable(entries);
   renderCsvSubjectFilter();

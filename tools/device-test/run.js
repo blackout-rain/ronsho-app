@@ -113,6 +113,49 @@ async function testDevice(dev) {
     }
     check(tabOk === tabs.length, `全${tabs.length}タブが切り替わる（${tabOk}/${tabs.length}）`);
 
+    // 「✍️ 書く」（v35.0〜）：足す・打つ・色を付ける・保存・印刷の見本（WebKit で iPad の編集の動きを確かめる）
+    {
+      await page.evaluate(() => {
+        const e = (title, extra) => Object.assign({ title, body: title + 'の本文', bodyHtml: title + 'の本文', year: '', yearLine: '', category: '総則', section: '法律行為', subject: '民法', importance: 1 }, extra || {});
+        localStorage.setItem('ronshoEntries', JSON.stringify([e('動機の不法', { yearLine: 'S48,新H28' }), e('94条2項の｢第三者｣の意義', { importance: 2 })]));
+      });
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForTimeout(600);
+      const tap = async (loc) => { if (pw.devices[dev.desc].hasTouch) await loc.tap(); else await loc.click(); };
+      await tap(page.locator('.tabBtn[data-page="writePage"]'));
+      await page.waitForTimeout(400);
+      const blk = page.locator('#writeEditor .writeBlk').first();
+      await tap(blk.locator('.writeTitle'));
+      await tap(blk.locator('[data-a="add"]'));
+      await page.waitForTimeout(300);
+      await page.keyboard.type('端末テストの論証');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('無過失は不要である。');
+      const nb = page.locator('#writeEditor .writeBlk[data-title="端末テストの論証"]');
+      await nb.locator('.writeBody').evaluate((el) => {
+        const n = el.firstChild && el.firstChild.nodeType === 3 ? el.firstChild : document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+        const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 3);
+        const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      });
+      await page.waitForTimeout(150);
+      await tap(page.locator('#writeFgColors button[data-c="#ff00ff"]'));
+      await tap(page.locator('#writeBgColors button[data-c="#ffff00"]'));
+      await page.waitForTimeout(1200);
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ronshoEntries')).map((x) => ({ t: x.title, h: x.bodyHtml })));
+      check(JSON.stringify(saved.map((x) => x.t)) === JSON.stringify(['動機の不法', '端末テストの論証', '94条2項の｢第三者｣の意義']), '「書く」：論証のすぐ下に足して論点名を書ける', JSON.stringify(saved.map((x) => x.t)));
+      const nh = (saved.find((x) => x.t === '端末テストの論証') || {}).h || '';
+      check(/color:#ff00ff;background-color:#ffff00;"><b>無過失<\/b>/.test(nh), '「書く」：選んだ字に文字の色・背景の色が付いて保存される', nh);
+      const overflowW = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(overflowW <= 1, '「書く」：画面が横にはみ出さない', `${overflowW}px はみ出し`);
+      const sw = page.locator('#writeViewSwitch button[data-view="preview"]');
+      if (await sw.isVisible()) await tap(sw);
+      await page.waitForTimeout(900);
+      const pages = await page.evaluate(() => document.querySelectorAll('#writePreview .wpPageWrap').length);
+      check(pages >= 1, '「書く」：印刷の見本が出る', `${pages}ページ`);
+      await page.screenshot({ path: path.join(dir, '50_書く.png') });
+      await page.evaluate(() => localStorage.removeItem('ronshoEntries'));
+    }
+
     // 横にはみ出していないか（スマホ・iPadで横スクロールが出ると操作しにくい）
     await page.locator('.tabBtn[data-page="studyPage"]').click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

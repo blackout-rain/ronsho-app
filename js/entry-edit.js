@@ -179,6 +179,35 @@ function handleBodyEditorKeydown(evt) {
     applyBodyEditorBold();
   }
 }
+// 論点名を変えたとき、学習記録（暗記済み・回数・復習の予定など）を新しい論点名に付け替える。
+// 新しい論点名にもう記録があれば足し合わせる（「✍️ 書く」でも使う）
+function moveStudyLogToNewTitle(oldTitle, newTitle) {
+  if (!oldTitle || !newTitle || oldTitle === newTitle) return;
+  if (studyLog[oldTitle]) {
+    if (studyLog[newTitle]) {
+      const a = studyLog[newTitle], b = studyLog[oldTitle];
+      studyLog[newTitle] = {
+        ...a,
+        history: dupMergeHistoryArrays(a.history, b.history),
+        confidenceHistory: mergeConfidenceHistoryArrays(a.confidenceHistory, b.confidenceHistory),
+        updatedAt: latestUpdatedAt(a.updatedAt, b.updatedAt),
+        memorized: !!(a.memorized || b.memorized),
+        starred: !!(a.starred || b.starred),
+        bookmarked: !!(a.bookmarked || b.bookmarked),
+        skipped: !!(a.skipped || b.skipped),
+        confidence: a.confidence || b.confidence || null,
+        memo: a.memo || b.memo || ''
+      };
+    } else {
+      studyLog[newTitle] = studyLog[oldTitle];
+    }
+    delete studyLog[oldTitle];
+  }
+  if (expandedBodySet.has(oldTitle)) {
+    expandedBodySet.delete(oldTitle);
+    expandedBodySet.add(newTitle);
+  }
+}
 function saveEntryEdit(idx) {
   const ent = entries[idx];
   if (!ent) return;
@@ -197,32 +226,7 @@ function saveEntryEdit(idx) {
   ent.bodyHtml = newBodyHtml;
   ent.hasManualBodyEdit = true;
   ent.tags = tagsInput ? parseTagsInputValue(tagsInput.value) : (ent.tags || []);
-  if (oldTitle !== newTitle) {
-    if (studyLog[oldTitle]) {
-      if (studyLog[newTitle]) {
-        const a = studyLog[newTitle], b = studyLog[oldTitle];
-        studyLog[newTitle] = {
-          ...a,
-          history: dupMergeHistoryArrays(a.history, b.history),
-          confidenceHistory: mergeConfidenceHistoryArrays(a.confidenceHistory, b.confidenceHistory),
-          updatedAt: latestUpdatedAt(a.updatedAt, b.updatedAt),
-          memorized: !!(a.memorized || b.memorized),
-          starred: !!(a.starred || b.starred),
-          bookmarked: !!(a.bookmarked || b.bookmarked),
-          skipped: !!(a.skipped || b.skipped),
-          confidence: a.confidence || b.confidence || null,
-          memo: a.memo || b.memo || ''
-        };
-      } else {
-        studyLog[newTitle] = studyLog[oldTitle];
-      }
-      delete studyLog[oldTitle];
-    }
-    if (expandedBodySet.has(oldTitle)) {
-      expandedBodySet.delete(oldTitle);
-      expandedBodySet.add(newTitle);
-    }
-  }
+  if (oldTitle !== newTitle) moveStudyLogToNewTitle(oldTitle, newTitle);
   saveEntries();
   saveStudyLog();
   editingEntryTitle = null;

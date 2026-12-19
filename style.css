@@ -2462,3 +2462,89 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .hyakusenTocRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .examRefShowAll { display: block; margin: 6px 0; }
 .examRefCaseCard .lawStockTitle, .lawExamCard .lawStockTitle { display: flex; align-items: center; flex-wrap: wrap; }
+/* ▼▼▼ 「✍️ 書く」（v35.0〜。js/write.js）：紙の部分は今の文書と同じ白地・明朝の太字 ▼▼▼ */
+.writeIntro { font-size: 14px; color: var(--text-secondary2); margin: 4px 0 10px; line-height: 1.6; }
+.writeControls { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; font-size: 14px; }
+.writeControls select { font-size: 16px; min-height: 40px; }
+.writeTools {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; position: sticky; top: 0; z-index: 20;
+  background: var(--bg); padding: 6px 0; border-bottom: 1px solid var(--border);
+}
+.writeTools > button { min-height: 40px; font-size: 14px; }
+.writeToolGroup { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; border: 1px solid var(--border); border-radius: 8px; padding: 3px 5px; background: var(--card-bg); }
+.writeToolLabel { font-size: 12px; color: var(--text-secondary); margin-right: 2px; }
+.writeSwatch {
+  min-width: 36px; min-height: 36px; padding: 0; border: 1px solid #9fb3bf; border-radius: 6px; background: #fff;
+  font: 700 17px "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.writeSwatchBg { color: #000; }
+.writeSwatchFree { position: relative; font: 12px sans-serif; color: #000; padding: 0 6px; }
+.writeSwatchFree input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.writeNoticeBox { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: var(--tint-1); border: 1px solid var(--border-strong); font-size: 14px; line-height: 1.6; }
+.writeViewSwitch { display: none; gap: 6px; margin: 8px 0; }
+.writeViewSwitch button { min-height: 40px; font-size: 14px; }
+.writeViewSwitch button.active { outline: 2px solid var(--text-secondary2); }
+.writeWrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 8px; }
+@media (max-width: 1179px) {
+  .writeViewSwitch { display: flex; }
+  .writeWrap { grid-template-columns: minmax(0, 1fr); }
+  .writeWrap:not(.writeShowPreview) .writePreviewPane { display: none; }
+  .writeWrap.writeShowPreview .writeEditor { display: none; }
+}
+.writeEditor {
+  background: #fff; color: #000; border-radius: 6px; padding: 18px clamp(10px, 2.5vw, 28px); box-shadow: 0 1px 0 #0001, 0 4px 14px #0002;
+  font: 700 16px/1.8 "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
+}
+.writeSubjHead, .writeCat, .writeSec { margin: 18px 0 10px; }
+.writeSubjHead { margin-top: 0; }
+.writeSecNone { color: #8a959c; font-weight: 400; font-size: 14px; }
+.writeCatName, .writeSecName { padding: 0 2px; }
+.writeCatName:empty, .writeSecName:empty { display: inline-block; min-width: 3em; }
+.writeBlk { margin: 0 0 1.4em; padding: 6px 8px; border-radius: 4px; }
+.writeBlk:focus-within { background: #f3f8fb; box-shadow: inset 3px 0 0 #2e6f8e; }
+.writeBlk.writeFlash { background: #fff1a8; }
+.writeHl { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.writeStar { border: 0; background: transparent; min-height: 32px; padding: 0 2px; font: inherit; cursor: pointer; }
+.writeTitle { flex: 1 1 14em; }
+.writeYear, .writeSrc { font-size: 15px; min-width: 3em; }
+.writeSrc { color: #f92269; }
+.writeBody { text-indent: 1em; margin-top: 2px; }
+.writeEditor [contenteditable] { outline: none; border-radius: 2px; -webkit-user-select: text; user-select: text; }
+.writeEditor [contenteditable]:focus { background: #fff; box-shadow: 0 0 0 2px #2e6f8e55; }
+.writeEditor [contenteditable]:empty::before { content: attr(data-ph); color: #9aa5ad; font-weight: 400; }
+.writeActs { display: none; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-family: sans-serif; }
+.writeBlk:focus-within .writeActs { display: flex; }
+.writeActs button, .writeActs select { min-height: 36px; font-size: 14px; color: #000; background: #fff; border: 1px solid #9fb3bf; border-radius: 6px; padding: 2px 10px; }
+.writeAdd { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 8px 10px; border: 1px dashed #b9c6ce; border-radius: 6px; background: transparent; color: #5b6670; font: 14px sans-serif; cursor: pointer; }
+.writeAdd:hover { border-color: #2e6f8e; color: #2e6f8e; }
+.writeAddSec { margin-top: 4px; }
+.writeEmpty { color: #6b7780; font: 14px sans-serif; padding: 12px 0; }
+.writePreviewPane { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; background: var(--tint-2); border-radius: 6px; padding: 10px; }
+@media (max-width: 1179px) { .writePreviewPane { position: static; max-height: none; } }
+.writePreviewHead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 14px; margin-bottom: 8px; }
+#writePreview { display: grid; gap: 14px; }
+.wpPageWrap { position: relative; overflow: hidden; background: #fff; box-shadow: 0 1px 0 #0001, 0 4px 14px #0002; }
+.wpPage {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box;
+  width: 297mm; height: 210mm; padding: 7mm 8mm 9mm 7.5mm; background: #fff; color: #000;
+  font: 700 7pt/10pt "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.wpCols { columns: 2; column-gap: 8mm; column-rule: 1.2px solid #000; column-fill: auto; height: 100%; }
+.wpChunk { break-inside: avoid; -webkit-column-break-inside: avoid; margin-bottom: 10pt; }
+.wpHead, .wpTitle { margin-bottom: 10pt; }
+.wpLine { text-indent: 1em; }
+.wpNo { position: absolute; right: 8mm; bottom: 3mm; font: 400 8pt sans-serif; color: #777; }
+#writePrintRoot { display: none; }
+body.writePrinting #writePrintRoot { display: block; position: absolute; left: -100000px; top: 0; }
+body.writePrinting #writePrintRoot .wpPageWrap { width: 297mm; height: 210mm; box-shadow: none; }
+@media print {
+  @page { size: A4 landscape; margin: 0; }
+  body.writePrinting { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+  body.writePrinting > *:not(#writePrintRoot) { display: none !important; }
+  body.writePrinting #writePrintRoot { position: static; left: auto; }
+  body.writePrinting #writePrintRoot .wpPageWrap { overflow: hidden; break-after: page; page-break-after: always; }
+  body.writePrinting #writePrintRoot .wpPageWrap:last-child { break-after: auto; page-break-after: auto; }
+  body.writePrinting #writePrintRoot .wpPage { transform: none !important; }
+}
+/* ▲▲▲ 「✍️ 書く」ここまで ▲▲▲ */

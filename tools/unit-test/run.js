@@ -2076,6 +2076,111 @@ console.log('\n■ 過去問ログ：消した印・付けた時刻（v34.2）')
   check('メモ（感想）を変えたら時刻を新しくする', /function setPastExamLogMemo[\s\S]{0,400}logs\[idx\] = \{ \.\.\.logs\[idx\], memo: next, at: now \|\| Date\.now\(\) \};/.test(pastJs));
 }
 
+console.log('\n■ 取り込み：【項目】の行・年度の欄・背景の色（v35.0）');
+{
+  const ents = app('extractEntries')([
+    R([['民法']]), R([['<総則>']]), R([['【法律行為】']]),
+    R([['★★ 94条2項の｢第三者｣の意義　'], ['S48,58,', '#ff9900'], ['新H28,R4,', '#2fff2e'], ['予H23', '#00dcff'], ['　'], ['ス3,21', '#00dcff'], ['　'], ['趣旨15,合格8', '#f92269']]),
+    R([['　本文A']]),
+    R([['【代理】']]),
+    R([['★ 表見代理']]),
+    R([['本文B']]),
+    R([['<物権>']]),
+    R([['★ 占有']]),
+    R([['本文C']])
+  ]);
+  eq('【項目】の行を本文に入れない', ents.map(e => e.body), ['本文A', '本文B', '本文C']);
+  eq('論証に項目が付く（分野が変わると外れる）', ents.map(e => e.section), ['法律行為', '代理', '']);
+  eq('年度の欄を書いてあったとおりに残す（旧司・ス も。出典は除く）', ents[0].yearLine, 'S48,58,新H28,R4,予H23\u3000ス3,21');
+  eq('年度の回数の欄は今までどおり（旧司・ス は数えない）', ents[0].year, '新H28|#2fff2e;R4|#2fff2e;予H23|#00dcff');
+  eq('出典は今までどおり', ents[0].source, '趣旨15,合格8');
+  check('長い【】の行は項目にしない', !app('isSectionLine')('【' + 'あ'.repeat(31) + '】') && app('isSectionLine')('【無効・取消し】'));
+  const html = app('buildBodyHtml')([[{ text: '無過失', color: '#ff00ff', bold: true, bg: '#ffff00' }, { text: 'は不要', color: null, bold: true, bg: '#ffff00' }]]);
+  eq('背景の色を本文に残す', html, '<span style="color:#ff00ff;background-color:#ffff00;"><b>無過失</b></span><span style="background-color:#ffff00;">は不要</span>');
+  const evil = app('buildBodyHtml')([[{ text: 'x', color: null, bold: false, bg: 'red"><img src=x onerror=alert(1)>' }]]);
+  check('不正な背景の色は埋め込まない', !/onerror|<img/.test(evil), evil);
+  eq('Wordの蛍光ペンの色名', [app('docxHighlightToHex')('yellow'), app('docxHighlightToHex')('none'), app('docxHighlightToHex')('constructor')], ['#ffff00', null, null]);
+}
+
+console.log('\n■ 「✍️ 書く」：年度の色・本文の形・並び・書き出し（v35.0）');
+{
+  const w = loadApp(['js/core.js', 'js/duplicate-check.js', 'js/entry-edit.js', 'js/write.js']);
+  const segs = w('writeYearSegments')('S48,58,新H28,R4,予H29\u3000ス3,21');
+  eq('年度の色：旧司→「新」から緑→「予」から水色、「ス」は水色', segs.map(s => s.map(t => t.text + ':' + t.color)),
+    [['S48:#ff9900', '58:#ff9900', '新H28:#2fff2e', 'R4:#2fff2e', '予H29:#00dcff'], ['ス3:#00dcff', '21:#00dcff']]);
+  eq('年度の欄から年度の回数の欄を作る（旧司・ス は数えない）', w('writeYearStrFromLine')('S48,58,新H28,R4,予H29\u3000ス3,21'), '新H28|#2fff2e;R4|#2fff2e;予H29|#00dcff');
+  eq('前の版の論証は、数える年度から年度の欄を出す', w('writeEntryYearLine')({ year: '新H28|#2fff2e;予H23|#00ccff' }), '新H28,予H23');
+  // 本文の形
+  const runs = w('writeHtmlToRuns')('動機は<span style="color:#FF00FF;"><b>契約の要素</b></span>から、<br>&lt;原則&gt;&amp;有効<span style="background-color:#ffff00;">である</span>');
+  eq('本文のHTMLを色つきの字に分ける', runs.map(r => [r.t, r.fg, r.bg, r.b]),
+    [['動機は', '', '', false], ['契約の要素', '#ff00ff', '', true], ['から、\n<原則>&有効', '', '', false], ['である', '', '#ffff00', false]]);
+  eq('色の付いた字は太字に・改行は span の外', w('writeRunsToHtml')([{ t: '無過失\nは', fg: 'rgb(255, 0, 255)', bg: '', b: false }]),
+    '<span style="color:#ff00ff;"><b>無過失</b></span><br><span style="color:#ff00ff;"><b>は</b></span>');
+  check('色の値は #＋16進6桁だけを通す', !/onerror/.test(w('writeRunsToHtml')([{ t: 'x', fg: 'red"><img onerror=1>', bg: 'url(javascript:1)', b: false }])));
+  eq('字は必ずエスケープする', w('writeRunsToHtml')(w('writeHtmlToRuns')('&lt;script&gt;')), '&lt;script&gt;');
+  eq('黒は色なし・同じ書式はまとめる', w('writeRunsToHtml')([{ t: 'あ', fg: '#000000', bg: '', b: false }, { t: 'い', fg: '', bg: '', b: false }]), 'あい');
+  // 並び
+  const E = (title, category, section, extra) => Object.assign({ title, body: title, bodyHtml: title, year: '', yearLine: '', category, section, subject: '民法', importance: 1 }, extra || {});
+  const setEntries = list => w('entries = ' + JSON.stringify(list));
+  const titles = () => w('entries.map(e => e.title)');
+  setEntries([
+    E('憲A', '人権', '', { subject: '憲法' }),
+    E('96条3項', '総則', '法律行為'), E('動機の不法', '総則', '法律行為'), E('94条2項', '総則', '法律行為'),
+    E('占有', '物権', ''),
+    E('代理権授与', '総則', '代理'),
+    E('刑A', '総論', '', { subject: '刑法' })
+  ]);
+  w('writeNormalizeOrder("民法")');
+  eq('分野→項目のまとまりに並べる（ほかの科目の位置は変えない）', titles(), ['憲A', '96条3項', '動機の不法', '94条2項', '代理権授与', '占有', '刑A']);
+  eq('条文の順に並べる（条文の無い論証は直前の論証についていく）', w('writeSortByArticle("民法")'), 3);
+  eq('並べ替えたあとの順', titles(), ['憲A', '94条2項', '96条3項', '動機の不法', '代理権授与', '占有', '刑A']);
+  eq('もう並んでいれば動かさない', w('writeSortByArticle("民法")'), 0);
+  w('writePushUndo = writePushUndo; writeSubject = "民法"; writePushUndo()');
+  w('writeInsertAfter(entries[1], writeNewEntry("民法", "総則", "法律行為"))');
+  eq('論証のすぐ下に足す・新しい論点名は重ならない', titles(), ['憲A', '94条2項', '新しい論証', '96条3項', '動機の不法', '代理権授与', '占有', '刑A']);
+  w('writeInsertAfter(entries[1], writeNewEntry("民法", "総則", "法律行為"))');
+  eq('2つ目の新しい論証', titles()[2], '新しい論証2');
+  w('writeAppendTo(writeNewEntry("民法", "総則", "代理"))');
+  eq('項目の最後に足す', titles().slice(6, 8), ['代理権授与', '新しい論証3']);
+  eq('同じ項目の中で上へ', w('writeMoveWithinGroup(entries.find(e => e.title === "96条3項"), -1)'), true);
+  eq('上へ動いた', titles().slice(1, 5), ['94条2項', '新しい論証2', '96条3項', '新しい論証']);
+  eq('項目の外へは上下で出ない', w('writeMoveWithinGroup(entries.find(e => e.title === "94条2項"), -1)'), false);
+  w('writeMoveToSection(entries.find(e => e.title === "動機の不法"), "総則", "代理")');
+  eq('ほかの項目の最後へ移す', w('entries.filter(e => e.section === "代理").map(e => e.title)'), ['代理権授与', '新しい論証3', '動機の不法']);
+  w('writeRenameSection("民法", "総則", "代理", "代理（表見代理）")');
+  eq('項目の名前を変える', w('[...new Set(entries.filter(e => e.subject === "民法").map(e => e.section))]'), ['法律行為', '代理（表見代理）', '']);
+  check('元に戻す', w('writePopUndo()') === true && JSON.stringify(titles()) === JSON.stringify(['憲A', '94条2項', '96条3項', '動機の不法', '代理権授与', '占有', '刑A']));
+  eq('条文の番号の読み取り（全角・枝番号・項）', [w('writeArticleKey')('９４条２項'), w('writeArticleKey')('121条の2第1項の意義'), w('writeArticleKey')('動機の不法')], [940002, 1210201, null]);
+  // 論点名を変えたら学習記録が付いてくる
+  w('studyLog = { "古い名": { history: ["2026-12-01"], memorized: true }, "新しい名": { history: ["2026-12-02"] } }');
+  w('moveStudyLogToNewTitle("古い名", "新しい名")');
+  eq('論点名を変えると学習記録を付け替える（足し合わせる）', w('[Object.keys(studyLog), studyLog["新しい名"].history, studyLog["新しい名"].memorized]'), [['新しい名'], ['2026-12-01', '2026-12-02'], true]);
+  // 書き出し → 取り込み で同じになる
+  const list = [
+    E('94条2項の｢第三者｣の意義', '総則', '法律行為', { importance: 2, yearLine: 'S48,新H28,R4,予H23\u3000ス3', year: '', source: '趣旨15,合格8',
+      bodyHtml: '94条2項の趣旨は、<span style="color:#ff00ff;"><b>本人の犠牲の下</b></span>、<br><span style="background-color:#ffff00;">新たに</span>利害関係に入った者をいう。' }),
+    E('動機の不法', '総則', '法律行為', { bodyHtml: '動機は契約の要素ではない。' }),
+    E('時効の援用', '総則', '', { bodyHtml: '援用は相対的。' }),
+    E('占有', '物権', '物権法総則', { bodyHtml: '占有は相続される。' })
+  ];
+  setEntries(list);
+  const back = w('extractEntries(writeBuildParaRuns("民法", entries))');
+  eq('書き出して取り込むと同じ論点名・重要度', back.map(e => [e.title, e.importance]), [['94条2項の｢第三者｣の意義', 2], ['動機の不法', 1], ['時効の援用', 1], ['占有', 1]]);
+  eq('分野・項目も同じ（項目の無い論証は項目が付かない）', back.map(e => [e.category, e.section, e.subject]), [['総則', '法律行為', '民法'], ['総則', '法律行為', '民法'], ['総則', '', '民法'], ['物権', '物権法総則', '民法']]);
+  eq('年度の欄・出典も同じ', [back[0].yearLine, back[0].source, back[0].year], ['S48,新H28,R4,予H23\u3000ス3', '趣旨15,合格8', '新H28|#2fff2e;R4|#2fff2e;予H23|#00dcff']);
+  eq('本文の色・背景・改行も同じ', w('writeRunsToHtml(writeHtmlToRuns(' + JSON.stringify(back[0].bodyHtml) + '))'), list[0].bodyHtml);
+  const xml = w('writeDocumentXml(writeBuildParaRuns("民法", entries))');
+  check('A4横・2段・中央に線', /w:orient="landscape"/.test(xml) && /<w:cols w:num="2" w:sep="1"/.test(xml));
+  check('論点名は次の段落と分離しない・本文は段落を分割しない', /<w:keepNext\/>/.test(xml) && /<w:keepLines\/>/.test(xml));
+  check('背景の色（網かけ）を書き出す', /<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"\/>/.test(xml));
+  check('字は XML でエスケープする', w('writeDocumentXml([[{ text: "a<b>&", color: null, bold: true }]])').includes('a&lt;b&gt;&amp;'));
+  // 印刷の見出し
+  const chunks = w('writePrintChunks("民法", entries)');
+  check('印刷：最初の論証に科目・分野・項目の見出しが付く', /民法[\s\S]*&lt;総則&gt;[\s\S]*【法律行為】/.test(chunks[0]));
+  check('印刷：項目の無い論証の前に分野の見出しをもう一度', /&lt;総則&gt;/.test(chunks[2]) && !/【/.test(chunks[2]));
+  check('印刷：年度・参照・★に今の文書の色', /#9900ff[\s\S]*#ff9900[\s\S]*#2fff2e[\s\S]*#00dcff[\s\S]*#f92269/.test(chunks[0]));
+}
+
 // 新しいセッションが最初に読む文書を、軽いままに保つ（2026-12-02 ユーザーの指示。Hub と同じ決まり）
 // 引き継ぎメモは「今」だけ（済んだことは docs/history/ へ）・設計は CLAUDE.md の目次から要る節だけ読む
 console.log('\n■ 最初に読む文書の字数（CLAUDE.md・引き継ぎメモ）');

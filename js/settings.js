@@ -17,6 +17,7 @@ registerSettingsPageRenderer(renderThemeSettings);
 const SHORTCUT_PAGE_LIST = [
   { id: 'studyPage', label: '🏠 ホーム' },
   { id: 'entryListPage', label: '📚 論証一覧' },
+  { id: 'writePage', label: '✍️ 書く' },
   { id: 'quizPage', label: '📝 問題演習' },
   { id: 'speechPage', label: '🔊 読み上げ' },
   { id: 'calendarPage', label: '📅 カレンダー' },
