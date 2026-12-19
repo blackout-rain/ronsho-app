@@ -575,7 +575,10 @@ function buildDayDetailHtml(dateStr) {
     summary.examItems.forEach((it) => {
       html += '<div class="reviewItem">'
         + '📝 [過去問] ' + escapeHtml(it.examType || '予備試験') + ' ｜ ' + escapeHtml(it.subject || '') + ' ｜ ' + escapeHtml(it.year || '') + ' ｜ ' + (it.round || 1) + '回目' + (it.prep ? ' ｜ ' + escapeHtml(it.prep) : '')
+        + ' <button type="button" class="editExamMemoBtn" data-key="' + escapeHtml(it.key) + '">💬 ' + (it.memo ? '感想を直す' : '感想を書く') + '</button>'
         + ' <button type="button" class="deleteExamDayItemBtn" data-key="' + escapeHtml(it.key) + '" style="margin-left:10px;color:#d32f2f;">削除</button>'
+        // 感想（v34.23〜。過去問ログの表と同じもの）
+        + (it.memo ? '<div class="calExamMemo">' + escapeHtml(it.memo) + '</div>' : '')
         + '</div>';
     });
   }
@@ -615,7 +618,8 @@ function renderCalendar() {
     const isSelected = (dateStr === selectedDay);
     const heatLevel = (typeof heatmapLevelOf === 'function') ? heatmapLevelOf(count) : 0;
     html += '<div class="calCell calHeatLevel' + heatLevel + ' calDayClickable' + (isSelected ? ' selectedDay' : '') + '" data-date="' + dateStr + '" style="cursor:pointer;">'
-      + '<div class="calDate">' + d + '</div>'
+      // 過去問の感想がある日は 💬（v34.23〜）
+      + '<div class="calDate">' + d + (summary.examItems.some(it => it.memo) ? ' <span class="calMemoMark" title="過去問の感想あり">💬</span>' : '') + '</div>'
       + (count > 0 ? '<div class="calCount">' + count + '件</div><div style="font-size:11px;color:#555;">' + escapeHtml(catSummary) + '</div>' : '')
       + '</div>';
   }
@@ -1154,6 +1158,12 @@ document.addEventListener('click', (e) => {
         renderTrendChart();
       }
     }
+    return;
+  }
+  // 過去問の感想を書く・直す（v34.23〜。過去問ログの表と同じ画面・同じデータ）
+  const editExamMemoBtn = e.target.closest('.editExamMemoBtn');
+  if (editExamMemoBtn) {
+    if (typeof openPastExamMemoEditor === 'function') openPastExamMemoEditor(editExamMemoBtn.dataset.key, pastExamRenderAfterMemo);
     return;
   }
   const deleteExamBtn = e.target.closest('.deleteExamDayItemBtn');

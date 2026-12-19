@@ -175,9 +175,80 @@ function pastLogRowHtml(log) {
     + '<option value=""' + (prep ? '' : ' selected') + '>—</option>'
     + PAST_EXAM_PREP_OPTIONS.map(p => '<option value="' + p + '"' + (prep === p ? ' selected' : '') + '>' + p + '</option>').join('')
     + '</select></td>'
-    + '<td contenteditable="true" data-key="' + key + '" class="pastMemoCell">' + escapeHtml(log.memo || '') + '</td>'
+    // 感想（v34.23〜。前の「メモ」）。表には1行目だけを短く出し、押すと書く画面を開く
+    + '<td class="pastMemoCell"><button type="button" class="pastMemoBtn' + (log.memo ? '' : ' empty') + '" data-key="' + key + '" title="'
+    + (log.memo ? escapeHtml(log.memo) : '押すと感想を書けます') + '">' + (log.memo ? escapeHtml(pastExamMemoPreview(log.memo)) : '✏️') + '</button></td>'
     + '<td class="pastDelCol"><button type="button" data-key="' + key + '" class="pastDelBtn">削除</button></td>';
 }
+// 感想（v34.23〜）。ログの memo をそのまま使う（前の「メモ」の欄。今までのメモは感想として残る）。
+// 何行でも書ける。表・カレンダーの両方から openPastExamMemoEditor() で書く
+const PAST_EXAM_MEMO_MAX = 4000;
+function pastExamNormalizeMemo(memo) {
+  return String(memo || '').replace(/\r\n?/g, '\n').split('\n').map(line => line.replace(/[ \t\u3000]+$/, '')).join('\n')
+    .replace(/\n{3,}/g, '\n\n').trim().slice(0, PAST_EXAM_MEMO_MAX);
+}
+// 表に出す短い書き方：行をつないで1行にする（長さは CSS で切る）
+function pastExamMemoPreview(memo) {
+  return pastExamNormalizeMemo(memo).split('\n').map(s => s.trim()).filter(Boolean).join(' ／ ');
+}
+// 感想を書く。変えたら true（同じなら false・無いログなら false）
+function setPastExamLogMemo(key, memo, now) {
+  const next = pastExamNormalizeMemo(memo);
+  const logs = loadPastExamLogs();
+  const idx = logs.findIndex(l => l.key === key);
+  if (idx === -1) return false;
+  if (pastExamNormalizeMemo(logs[idx].memo) === next) return false;
+  logs[idx] = { ...logs[idx], memo: next, at: now || Date.now() };
+  savePastExamLogs(logs);
+  return true;
+}
+// 感想の画面の見出し（どの問題・いつ解いたか）
+function pastExamLogLabel(log) {
+  const prep = pastExamPrepValid(log.prep) ? '・' + log.prep : '';
+  return pastExamTypeShort(log.examType) + ' ' + pastExamSubjectShort(log.subject) + ' ' + pastExamYearShort(log.year)
+    + ' ' + pastExamRoundShort(log.round) + '（' + formatPastExamDateWareki(log.date) + prep + '）';
+}
+// 感想を書く画面。保存したら onSaved() を呼ぶ（表・カレンダーを描き直す）。
+// 外側を押しても閉じない（書きかけを消さないため）。書きかけで ✖・やめるを押したら確かめる
+function openPastExamMemoEditor(key, onSaved) {
+  const log = loadPastExamLogs().find(l => l.key === key);
+  if (!log || typeof document === 'undefined' || !document.body) return false;
+  let root = document.getElementById('pastMemoModalRoot');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'pastMemoModalRoot';
+    document.body.appendChild(root);
+  }
+  const original = pastExamNormalizeMemo(log.memo);
+  root.innerHTML = '<div class="lawModalOverlay pastMemoOverlay">'
+    + '<div class="lawModalBox pastMemoBox" role="dialog" aria-label="過去問の感想">'
+    + '<div class="lawModalHeader"><span>💬 感想：' + escapeHtml(pastExamLogLabel(log)) + '</span><span class="lawModalCloseBtn pastMemoClose" role="button" aria-label="閉じる">✖</span></div>'
+    + '<div class="lawModalBody"><textarea class="pastMemoTextarea" rows="8" maxlength="' + PAST_EXAM_MEMO_MAX + '" placeholder="解いてみての感想（できたこと・つまずいたこと・次に気をつけること など）">'
+    + escapeHtml(original) + '</textarea></div>'
+    + '<div class="lawModalFoot pastMemoFoot"><button type="button" class="pastMemoCancel">やめる</button><button type="button" class="pastMemoSave">保存</button></div>'
+    + '</div></div>';
+  const area = root.querySelector('.pastMemoTextarea');
+  const close = () => { root.innerHTML = ''; };
+  const cancel = () => {
+    if (area && pastExamNormalizeMemo(area.value) !== original && !confirm('書いた感想を保存せずに閉じますか？')) return;
+    close();
+  };
+  root.querySelector('.pastMemoClose').addEventListener('click', cancel);
+  root.querySelector('.pastMemoCancel').addEventListener('click', cancel);
+  root.querySelector('.pastMemoSave').addEventListener('click', () => {
+    const changed = setPastExamLogMemo(key, area ? area.value : '');
+    close();
+    if (changed && typeof onSaved === 'function') onSaved();
+  });
+  if (area) { area.focus(); try { area.setSelectionRange(area.value.length, area.value.length); } catch (_) {} }
+  return true;
+}
+// 感想を保存したあと、過去問ログの表と学習カレンダーを描き直す
+function pastExamRenderAfterMemo() {
+  renderPastLogs();
+  if (typeof renderCalendar === 'function') renderCalendar();
+}
+
 // 予・復習を選ぶ（v34.11〜表のプルダウンから。'' なら外す）。変えたら true
 function setPastExamLogPrep(key, prep, now) {
   const next = prep || '';
@@ -728,6 +799,11 @@ function initPastExamLogFeature() {
       if (dismissPastExamReviewDraft(dismissBtn.dataset.key)) renderPastLogs();
       return;
     }
+    const memoBtn = e.target.closest('.pastMemoBtn');
+    if (memoBtn) {
+      openPastExamMemoEditor(memoBtn.dataset.key, pastExamRenderAfterMemo);
+      return;
+    }
     if (e.target.closest('#pastLogExpandBtn')) {
       pastLogExpanded = !pastLogExpanded;
       renderPastLogs();
@@ -775,19 +851,6 @@ function initPastExamLogFeature() {
     const logDate = e.target.closest && e.target.closest('.pastLogDateInput');
     if (logDate) commitPastLogDate(logDate);
   });
-
-  table.addEventListener('blur', (e) => {
-    const cell = e.target.closest('.pastMemoCell');
-    if (!cell) return;
-    const logs = loadPastExamLogs();
-    const idx = logs.findIndex(l => l.key === cell.dataset.key);
-    if (idx === -1) return;
-    const memo = cell.textContent.trim();
-    if ((logs[idx].memo || '') === memo) return;
-    logs[idx].memo = memo;
-    logs[idx].at = Date.now();
-    savePastExamLogs(logs);
-  }, true);
 
   renderPastLogs();
 }

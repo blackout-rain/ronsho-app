@@ -1731,7 +1731,8 @@ console.log('\n■ 過去問ログ：短い書き方・予・復習の欄・削�
   check('削除ボタンは削除の列（pastDelCol）に入れる', /<td class="pastDelCol"><button[^>]*class="pastDelBtn">削除/.test(row), row);
   const css = read('style.css'), idx = read('index.html'), pastJs = read('js/past-exam.js'), studyJs = read('js/study-table.js');
   check('削除の列はふだん隠し、「🗑 削除」を押している間だけ出す', /\.past-log-table \.pastDelCol \{ display: none; \}/.test(css) && /\.past-log-table\.pastLogDeleting \.pastDelCol \{ display: table-cell; \}/.test(css) && /id="pastDelToggleBtn"/.test(idx) && /classList\.toggle\('pastLogDeleting', pastLogDeleting\)/.test(pastJs));
-  check('表の見出しに予・復習の列', /<th>予・復習<\/th><th>メモ<\/th><th class="pastDelCol">削除<\/th>/.test(idx));
+  // v34.23：「メモ」の列を「感想」に改めた（ユーザーの指定。中身は同じ memo）ので、見出しの名前を合わせた
+  check('表の見出しに予・復習の列', /<th>予・復習<\/th><th>感想<\/th><th class="pastDelCol">削除<\/th>/.test(idx));
   check('記録フォームに予・復習の選択', /id="pastPrepSelect"[\s\S]{0,200}予復習/.test(idx));
   check('表のプルダウンを替えたら（change）保存する', /addEventListener\('change'[\s\S]{0,200}\.pastPrepSelect[\s\S]{0,200}setPastExamLogPrep\(prepSel\.dataset\.key, prepSel\.value\)/.test(pastJs));
   {
@@ -1798,6 +1799,41 @@ console.log('\n■ 過去問ログ：短い書き方・予・復習の欄・削�
     check('日付の欄は透明にして和暦の字に重ね、iPad で拡大しない大きさ（16px）', /\.pastLogDateInput \{[^}]*position: absolute[^}]*opacity: 0[^}]*font-size: 16px/.test(read('style.css')));
   }
   check('学習カレンダーにも予・復習を出す', /it\.prep \? ' ｜ ' \+ escapeHtml\(it\.prep\)/.test(studyJs));
+}
+
+console.log('\n■ 過去問ログ：感想（前の「メモ」）と学習カレンダー（v34.23）');
+{
+  const pe = loadApp(['js/core.js', 'js/study-table.js', 'js/past-exam.js']);
+  pe('localStorage.clear()');
+  const K = d => '予備試験|民法|令和8年|1|' + d;
+  const L = (date, extra) => Object.assign({ key: K(date), examType: '予備試験', subject: '民法', year: '令和8年', round: 1, date, memo: '', at: 1 }, extra || {});
+  pe('localStorage.setItem("ronshoPastExamLogs_v1", ' + JSON.stringify(JSON.stringify([L('2026-12-10', { memo: '前からのメモ', prep: '復習' }), L('2026-12-11')])) + ')');
+  eq('書きそろえ：改行を揃え、行末の空白・3行以上の空行・前後の空白を取る', pe('pastExamNormalizeMemo')('  一行目　 \r\n\r\n\r\n\r\n二行目  \r三行目\n '), '一行目\n\n二行目\n三行目');
+  eq('長すぎる感想は 4000字で切る', pe('pastExamNormalizeMemo')('あ'.repeat(4100)).length, 4000);
+  eq('表には行をつないで1行で出す', pe('pastExamMemoPreview')('論点を落とした\n\n時間が足りない'), '論点を落とした ／ 時間が足りない');
+  eq('感想を書く（時刻 at を進める：同期で新しい方を採る）', [pe('setPastExamLogMemo')(K('2026-12-11'), '要件の当てはめが薄い\n次は事実を拾う', 700), pe('loadPastExamLogs()')[1].memo, pe('loadPastExamLogs()')[1].at], [true, '要件の当てはめが薄い\n次は事実を拾う', 700]);
+  eq('同じ感想（空白だけ違う）なら変えない', [pe('setPastExamLogMemo')(K('2026-12-11'), ' 要件の当てはめが薄い \n次は事実を拾う\n', 800), pe('loadPastExamLogs()')[1].at], [false, 700]);
+  eq('無いログでは何もしない', pe('setPastExamLogMemo')(K('2026-01-01'), 'x', 1), false);
+  eq('今までのメモはそのまま感想として残る（予・復習も）', [pe('loadPastExamLogs()')[0].memo, pe('loadPastExamLogs()')[0].prep], ['前からのメモ', '復習']);
+  eq('消す（空にする）こともできる', [pe('setPastExamLogMemo')(K('2026-12-10'), '  ', 900), pe('loadPastExamLogs()')[0].memo], [true, '']);
+  eq('見出し：どの問題・いつ・予・復習', pe('pastExamLogLabel')(L('2026-12-10', { prep: '復習' })), '予 民法 R8 ①（令和8年12月10日・復習）');
+  const row = pe('pastLogRowHtml')(pe('loadPastExamLogs()')[1]);
+  check('表の感想は押すと書く画面を開くボタン（1行目を出し、全文は title）', /<td class="pastMemoCell"><button type="button" class="pastMemoBtn" data-key="予備試験\|民法\|令和8年\|1\|2026-12-11" title="要件の当てはめが薄い\n次は事実を拾う">要件の当てはめが薄い ／ 次は事実を拾う<\/button><\/td>/.test(row) && !/contenteditable/.test(row), row);
+  const rowEmpty = pe('pastLogRowHtml')(pe('loadPastExamLogs()')[0]);
+  check('感想が無ければ ✏️ を薄く出す', /class="pastMemoBtn empty"[^>]*>✏️<\/button>/.test(rowEmpty), rowEmpty);
+  check('感想の HTML は書き出さない（文字として出す）', /&lt;b&gt;/.test(pe('pastLogRowHtml')(L('2026-12-12', { memo: '<b>x</b>' }))));
+  // 学習カレンダー
+  const day = pe('buildDayDetailHtml')('2026-12-11');
+  check('カレンダーの日の詳細：過去問の行に感想を出し、「感想を直す」で書ける', /class="editExamMemoBtn" data-key="予備試験\|民法\|令和8年\|1\|2026-12-11">💬 感想を直す<\/button>/.test(day) && /<div class="calExamMemo">要件の当てはめが薄い\n次は事実を拾う<\/div>/.test(day), day);
+  const day2 = pe('buildDayDetailHtml')('2026-12-10');
+  check('感想が無ければ「感想を書く」だけ（感想の枠は出さない）', /💬 感想を書く<\/button>/.test(day2) && !/calExamMemo/.test(day2), day2);
+  const pastJs = read('js/past-exam.js'), studyJs = read('js/study-table.js'), css = read('style.css');
+  check('カレンダーのマス：過去問の感想がある日は 💬', /summary\.examItems\.some\(it => it\.memo\) \? ' <span class="calMemoMark"/.test(studyJs));
+  check('カレンダーの「感想を書く・直す」は表と同じ画面を開き、保存したら表・カレンダーを描き直す', /\.editExamMemoBtn[\s\S]{0,200}openPastExamMemoEditor\(editExamMemoBtn\.dataset\.key, pastExamRenderAfterMemo\)/.test(studyJs) && /function pastExamRenderAfterMemo\(\) \{\s*renderPastLogs\(\);\s*if \(typeof renderCalendar === 'function'\) renderCalendar\(\);/.test(pastJs));
+  check('表の感想（click）で書く画面を開く', /\.pastMemoBtn[\s\S]{0,100}openPastExamMemoEditor\(memoBtn\.dataset\.key, pastExamRenderAfterMemo\)/.test(pastJs));
+  check('書く画面：保存で setPastExamLogMemo・書きかけで閉じるときは確かめる・外側を押しても閉じない', /pastMemoSave[\s\S]{0,120}setPastExamLogMemo\(key/.test(pastJs) && /!== original && !confirm\(/.test(pastJs) && !/pastMemoOverlay[^']*'\)\.addEventListener/.test(pastJs));
+  check('感想の入力欄は iPad で拡大しない大きさ（16px）', /\.pastMemoTextarea \{[^}]*font-size: 16px/.test(css));
+  check('カレンダーの感想は改行をそのまま出す', /\.calExamMemo \{[^}]*white-space: pre-wrap/.test(css));
 }
 
 console.log('\n■ 出題趣旨の条文・判例：読み取り・索引・照合（v33.0）');
@@ -2019,7 +2055,8 @@ console.log('\n■ 過去問ログ：消した印・付けた時刻（v34.2）')
   const studyJs = read('js/study-table.js'), pastJs = read('js/past-exam.js');
   check('学習カレンダーから消すときも、消した印を残す', /deletePastExamLog\(key\)/.test(studyJs) && !/logs\.splice\(idx, 1\);\s*savePastExamLogs/.test(studyJs));
   check('過去問ログの表から消すときも、消した印を残す', /deletePastExamLog\(delBtn\.dataset\.key\)/.test(pastJs));
-  check('メモを変えたら時刻を新しくする', /logs\[idx\]\.memo = memo;\s*logs\[idx\]\.at = Date\.now\(\);/.test(pastJs));
+  // v34.23：感想（前のメモ）は setPastExamLogMemo() で書くようにしたので、そちらを見る（動きは「感想」のテストでも確かめる）
+  check('メモ（感想）を変えたら時刻を新しくする', /function setPastExamLogMemo[\s\S]{0,400}logs\[idx\] = \{ \.\.\.logs\[idx\], memo: next, at: now \|\| Date\.now\(\) \};/.test(pastJs));
 }
 
 // 新しいセッションが最初に読む文書を、軽いままに保つ（2026-12-02 ユーザーの指示。Hub と同じ決まり）
