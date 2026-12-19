@@ -1373,57 +1373,74 @@ console.log('\n■ 過去問の資料：段落の頭の字下げ・マーカー�
   const lockedHtml = mk('examMarksListHtml')(mk('examDocsState'), subj, true);
   check('解いている間は、出題趣旨・採点実感のマーカーの文を一覧に出さない', /二つ目/.test(lockedHtml) && !/本問は易しい/.test(lockedHtml) && /解き終えるまで隠しています/.test(lockedHtml), lockedHtml);
 
-  // 加点事由のマーカー（v34.15〜）：採点実感だけで引ける4色目（紫）。v34.17 で出題趣旨から採点実感へ（ユーザーの指定）
-  // v34.22 で「自分の注意点」（w）を出題趣旨・採点実感に足したので、その2つの並びにも w が入る
-  eq('加点事由は採点実感だけで選べる色', ['mondai', 'shushi', 'jikkan'].map(k => mk('examMarksColorsFor')(k).map(c => c.id).join('')), ['ybp', 'ybpw', 'ybpgw']);
-  eq('加点事由を選んでいても、採点実感のほかでは黄で引く', ['jikkan', 'mondai', 'shushi'].map(k => mk('examMarksColorIn')('g', k)).concat(mk('examMarksColorIn')('b', 'mondai')), ['g', 'y', 'y', 'b']);
-  eq('加点事由で引ける（保存の色は g）', apply([], 0, 0, 7, 'g'), [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }]);
-  eq('加点事由のマーカーも、作り直しで場所がずれたら探し直して描く', JSON.parse(JSON.stringify(res(['はじめに。本問は易しい。'], [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }])))[0], { i: 0, c: 'g', t: '本問は易しい。', p: 0, s: 5, e: 12 });
-  eq('文をタップして加点事由に塗り替える', tog(t1.list, 0, 12, 'g').list, [{ p: 0, s: 7, e: 18, c: 'g', t: '答案は不十分であった。' }]);
-  const gHtml = ph(paras[0], false, 0, [{ s: 0, e: 7, c: 'g', i: 0 }]);
-  check('加点事由のマーカーは examMark-g で描く', /<mark class="examMark examMark-g" data-mi="0">本問は易しい。<\/mark>/.test(gHtml), gHtml);
+  // 加点のマーカー（v34.24〜）：採点実感だけで引ける4色目（黄緑、保存の色は k）。前の加点事由（紫、g）の代わり（ユーザーの指定）
+  // 注意点（w。v34.23 までの名は「自分の注意点」）は出題趣旨・採点実感に入る
+  eq('加点は採点実感だけで選べる色', ['mondai', 'shushi', 'jikkan'].map(k => mk('examMarksColorsFor')(k).map(c => c.id).join('')), ['ybp', 'ybpw', 'ybpkw']);
+  eq('加点を選んでいても、採点実感のほかでは黄で引く', ['jikkan', 'mondai', 'shushi'].map(k => mk('examMarksColorIn')('k', k)).concat(mk('examMarksColorIn')('b', 'mondai')), ['k', 'y', 'y', 'b']);
+  eq('加点で引ける（保存の色は k）', apply([], 0, 0, 7, 'k'), [{ p: 0, s: 0, e: 7, c: 'k', t: '本問は易しい。' }]);
+  eq('加点のマーカーも、作り直しで場所がずれたら探し直して描く', JSON.parse(JSON.stringify(res(['はじめに。本問は易しい。'], [{ p: 0, s: 0, e: 7, c: 'k', t: '本問は易しい。' }])))[0], { i: 0, c: 'k', t: '本問は易しい。', p: 0, s: 5, e: 12 });
+  eq('文をタップして加点に塗り替える', tog(t1.list, 0, 12, 'k').list, [{ p: 0, s: 7, e: 18, c: 'k', t: '答案は不十分であった。' }]);
+  const kHtml = ph(paras[0], false, 0, [{ s: 0, e: 7, c: 'k', i: 0 }]);
+  check('加点のマーカーは examMark-k で描く', /<mark class="examMark examMark-k" data-mi="0">本問は易しい。<\/mark>/.test(kHtml), kHtml);
   const tv = (c, kinds) => mk('examMarksToolsHtml')({ mkColor: c, mkTap: true }, kinds);
-  check('採点実感のタブでは、マーカーの色に「加点事由」のボタンを出す', /data-c="g"[^>]*>加点事由<\/button>/.test(tv('y', ['jikkan'])), tv('y', ['jikkan']));
-  check('問題・出題趣旨のタブでは「加点事由」のボタンを出さない', !/data-c="g"/.test(tv('y', ['mondai'])) && !/data-c="g"/.test(tv('y', ['shushi'])));
-  check('問題のタブで加点事由を選んでいたら、黄を選んでいるように見せる（引くのも黄）', /examMark-y active/.test(tv('g', ['mondai'])) && /その文に黄のマーカー/.test(tv('g', ['mondai'])), tv('g', ['mondai']));
-  check('出題趣旨のタブで加点事由を選んでいたら、黄を選んでいるように見せる', /examMark-y active/.test(tv('g', ['shushi'])) && /その文に黄のマーカー/.test(tv('g', ['shushi'])), tv('g', ['shushi']));
-  check('採点実感のタブで加点事由を選んでいれば、加点事由で引く', /examMark-g active/.test(tv('g', ['jikkan'])) && /その文に加点事由のマーカー/.test(tv('g', ['jikkan'])), tv('g', ['jikkan']));
-  check('3つ並べるときは「加点事由（採点実感）」と出し、採点実感だけ・ほかの資料では黄と書く', /加点事由（採点実感）<\/button>/.test(tv('g', ['mondai', 'shushi', 'jikkan'])) && /加点事由は採点実感だけで、ほかの資料では黄/.test(tv('g', ['mondai', 'shushi', 'jikkan'])), tv('g', ['mondai', 'shushi', 'jikkan']));
+  check('採点実感のタブでは、マーカーの色に「加点」のボタンを出し、「加点事由」は出さない', /data-c="k"[^>]*>加点<\/button>/.test(tv('y', ['jikkan'])) && !/data-c="g"/.test(tv('y', ['jikkan'])) && !/加点事由/.test(tv('y', ['jikkan'])), tv('y', ['jikkan']));
+  check('問題・出題趣旨のタブでは「加点」のボタンを出さない', !/data-c="k"/.test(tv('y', ['mondai'])) && !/data-c="k"/.test(tv('y', ['shushi'])));
+  check('問題のタブで加点を選んでいたら、黄を選んでいるように見せる（引くのも黄）', /examMark-y active/.test(tv('k', ['mondai'])) && /その文に黄のマーカー/.test(tv('k', ['mondai'])), tv('k', ['mondai']));
+  check('出題趣旨のタブで加点を選んでいたら、黄を選んでいるように見せる', /examMark-y active/.test(tv('k', ['shushi'])) && /その文に黄のマーカー/.test(tv('k', ['shushi'])), tv('k', ['shushi']));
+  check('採点実感のタブで加点を選んでいれば、加点で引く', /examMark-k active/.test(tv('k', ['jikkan'])) && /その文に加点のマーカー/.test(tv('k', ['jikkan'])), tv('k', ['jikkan']));
+  check('3つ並べるときは「加点（採点実感）」と出し、採点実感だけ・ほかの資料では黄と書く', /加点（採点実感）<\/button>/.test(tv('k', ['mondai', 'shushi', 'jikkan'])) && /加点は採点実感だけで、ほかの資料では黄/.test(tv('k', ['mondai', 'shushi', 'jikkan'])), tv('k', ['mondai', 'shushi', 'jikkan']));
+  check('前の加点事由（g）を選んでいたままでも、3つ並べるときは黄に見せる', /examMark-y active/.test(tv('g', ['mondai', 'shushi', 'jikkan'])) && /その文に黄のマーカー/.test(tv('g', ['mondai', 'shushi', 'jikkan'])), tv('g', ['mondai', 'shushi', 'jikkan']));
+  mk('localStorage.setItem("ronshoExamDocsViewV1", JSON.stringify({ mkColor: "k" }))');
+  eq('表示の好みに加点（k）を覚えられる', mk('loadExamDocsView()').mkColor, 'k');
   mk('localStorage.setItem("ronshoExamDocsViewV1", JSON.stringify({ mkColor: "g" }))');
-  eq('表示の好みに加点事由（g）を覚えられる', mk('loadExamDocsView()').mkColor, 'g');
+  eq('前の加点事由（g）を選んでいたら黄に戻す', mk('loadExamDocsView()').mkColor, 'y');
   mk('localStorage.setItem("ronshoExamDocsViewV1", JSON.stringify({ mkColor: "z" }))');
   eq('知らない色は黄に戻す', mk('loadExamDocsView()').mkColor, 'y');
   mk('localStorage.removeItem("ronshoExamDocsViewV1")');
-  mk('saveExamMarks')({ '新司法試験|7|民法|jikkan': [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }, { p: 0, s: 7, e: 18, c: 'y', t: '答案は不十分であった。' }] });
+  mk('saveExamMarks')({ '新司法試験|7|民法|jikkan': [{ p: 0, s: 0, e: 7, c: 'k', t: '本問は易しい。' }, { p: 0, s: 7, e: 18, c: 'y', t: '答案は不十分であった。' }] });
   const gSubj = { mondai: { paras: paras }, shushi: { paras: paras }, jikkan: { paras: paras } };
+  const kList = mk('examMarksListHtml')(mk('examDocsState'), gSubj, false);
+  check('引いたところの一覧で、加点の数と札を出す', /採点実感（2件・うち加点 1件）/.test(kList) && /<span class="examMarkTag examMarkTag-k">加点<\/span><mark class="examMark examMark-k">本問は易しい。/.test(kList), kList);
+  const kLocked = mk('examMarksListHtml')(mk('examDocsState'), gSubj, true);
+  check('解いている間は、加点の数も出さない', !/加点/.test(kLocked), kLocked);
+  // 前の加点事由（g）は、v34.24 でいったんやめた（ユーザーの指定）：描かない・一覧に出さない・引けないが、保存からは消さない
+  const gMarks = [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }, { p: 1, s: 0, e: 3, c: 'g', t: '二つ目' }, { p: 0, s: 7, e: 18, c: 'y', t: '答案は不十分であった。' }];
+  mk('saveExamMarks')({ '新司法試験|7|民法|jikkan': gMarks, '新司法試験|7|民法|shushi': [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }] });
   const gList = mk('examMarksListHtml')(mk('examDocsState'), gSubj, false);
-  check('引いたところの一覧で、加点事由の数と札を出す', /採点実感（2件・うち加点事由 1件）/.test(gList) && /<span class="examMarkTag examMarkTag-g">加点事由<\/span><mark class="examMark examMark-g">本問は易しい。/.test(gList), gList);
-  const gLocked = mk('examMarksListHtml')(mk('examDocsState'), gSubj, true);
-  check('解いている間は、加点事由の数も出さない', !/加点事由/.test(gLocked), gLocked);
-  // v34.15・v34.16 で出題趣旨に引いた加点事由は、消さずにそのまま描く・一覧に出す（色を変える帯には加点事由を出さない）
-  mk('saveExamMarks')({ '新司法試験|7|民法|shushi': [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }] });
-  const oldG = mk('examMarksListHtml')(mk('examDocsState'), gSubj, false);
-  check('前の版で出題趣旨に引いた加点事由も、一覧に札つきで残る', /出題趣旨（1件・うち加点事由 1件）/.test(oldG) && /examMark-g">本問は易しい。/.test(oldG), oldG);
-  eq('前の版で出題趣旨に引いた加点事由も、保存から消えない', mk('loadExamMarks')()['新司法試験|7|民法|shushi'][0].c, 'g');
+  check('前の加点事由は、引いたところの一覧に出さない', /採点実感（1件）/.test(gList) && !/出題趣旨（/.test(gList) && !/examMark-g|加点事由/.test(gList), gList);
+  eq('前の加点事由は描かない（ほかの色は描く）', JSON.parse(JSON.stringify(mk('examMarksForDoc("新司法試験", 7, "民法", "jikkan", ' + JSON.stringify(paras) + ')'))), { 0: [{ s: 7, e: 18, c: 'y', i: 2 }] });
+  eq('前の加点事由しか無い資料は、何も描かない', JSON.parse(JSON.stringify(mk('examMarksForDoc("新司法試験", 7, "民法", "shushi", ' + JSON.stringify(paras) + ')'))), {});
+  check('前の加点事由は引けない（色のボタン・帯に出さない）', !['mondai', 'shushi', 'jikkan'].some(k => mk('examMarksColorsFor')(k).some(c => c.id === 'g')));
+  const gKeep = apply(gMarks, 0, 7, 18, 'k');
+  check('同じ資料にほかの色を引いても、前の加点事由は保存から消えない', gKeep.filter(m => m.c === 'g').length === 2 && gKeep.some(m => m.c === 'k' && m.t === '答案は不十分であった。'), JSON.stringify(gKeep));
+  eq('前の加点事由も、壊れた値としては扱わない', mk('examMarksValid')({ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }), true);
+  // v34.24：採点実感の自動の色分け（良い例・注意点）と、その帯（色分け・絞り込み・✏️ 色分けを直す）をやめた（ユーザーの指定）
+  mk('saveExamMarks')({});
+  const jk = mk('EXAM_DOCS_KINDS').find(k => k.id === 'jikkan');
+  const pnl = mk('examDocsPanelHtml')({ examType: '新司法試験', year: 7, subject: '民法', hlEdit: true }, { subjects: { '民法': { jikkan: { paras: paras } } } }, jk, { hl: true, filter: 'bad', mkTap: false, mkColor: 'y' }, {}, false);
+  check('採点実感に色分けの帯を出さない', !/examHlBar|toggleHl|hlFilter|data-act="hlEdit"|色分けを直す/.test(pnl), pnl);
+  check('採点実感の文に、自動の色分け（良い例・注意点）を付けない（前の好みが「色分けあり・注意点だけ」でも全文を出す）', !/examHlBad|examHlGood/.test(pnl) && /本問は易しい。/.test(pnl) && /答案は不十分であった。/.test(pnl), pnl);
 
-  // 自分の注意点のマーカー（v34.22〜）：出題趣旨・採点実感で引ける5色目。全年度の一覧にまとめる
+  // 注意点のマーカー（v34.22〜。v34.23 までの名は「自分の注意点」）：出題趣旨・採点実感で引ける5色目。全年度の一覧にまとめる
   eq('自分の注意点は出題趣旨・採点実感で引け、問題では黄で引く', ['mondai', 'shushi', 'jikkan'].map(k => mk('examMarksColorIn')('w', k)), ['y', 'w', 'w']);
   eq('自分の注意点で引ける（保存の色は w）', apply([], 0, 7, 18, 'w'), [{ p: 0, s: 7, e: 18, c: 'w', t: '答案は不十分であった。' }]);
   eq('文をタップして自分の注意点に塗り替える', tog(t1.list, 0, 12, 'w').list, [{ p: 0, s: 7, e: 18, c: 'w', t: '答案は不十分であった。' }]);
   const wHtml = ph(paras[0], true, 0, [{ s: 7, e: 18, c: 'w', i: 0 }]);
   check('自分の注意点のマーカーは examMark-w で描き、採点実感の色分け（注意点）の中にも入る', /<span class="examHlBad"><mark class="examMark examMark-w" data-mi="0">答案は不十分であった。<\/mark><\/span>/.test(wHtml), wHtml);
-  check('出題趣旨・採点実感のタブでは「自分の注意点」のボタンを出す', /data-c="w"[^>]*>自分の注意点<\/button>/.test(tv('y', ['shushi'])) && /data-c="w"[^>]*>自分の注意点<\/button>/.test(tv('y', ['jikkan'])));
+  check('出題趣旨・採点実感のタブでは「注意点」のボタンを出す', /data-c="w"[^>]*>注意点<\/button>/.test(tv('y', ['shushi'])) && /data-c="w"[^>]*>注意点<\/button>/.test(tv('y', ['jikkan'])) && !/自分の注意点/.test(tv('y', ['jikkan'])));
   check('問題のタブでは「自分の注意点」のボタンを出さず、選んでいたら黄に見せる', !/data-c="w"/.test(tv('w', ['mondai'])) && /examMark-y active/.test(tv('w', ['mondai'])), tv('w', ['mondai']));
-  check('3つ並べるときは「自分の注意点（出題趣旨・採点実感）」と出す', /自分の注意点（出題趣旨・採点実感）<\/button>/.test(tv('w', ['mondai', 'shushi', 'jikkan'])) && /自分の注意点は出題趣旨・採点実感だけで、ほかの資料では黄/.test(tv('w', ['mondai', 'shushi', 'jikkan'])), tv('w', ['mondai', 'shushi', 'jikkan']));
+  check('3つ並べるときは「注意点（出題趣旨・採点実感）」と出す', />注意点（出題趣旨・採点実感）<\/button>/.test(tv('w', ['mondai', 'shushi', 'jikkan'])) && /。注意点は出題趣旨・採点実感だけで、ほかの資料では黄/.test(tv('w', ['mondai', 'shushi', 'jikkan'])), tv('w', ['mondai', 'shushi', 'jikkan']));
   mk('localStorage.setItem("ronshoExamDocsViewV1", JSON.stringify({ mkColor: "w" }))');
   eq('表示の好みに自分の注意点（w）を覚えられる', mk('loadExamDocsView()').mkColor, 'w');
   mk('localStorage.removeItem("ronshoExamDocsViewV1")');
   const css2 = read('style.css');
-  check('自分の注意点は、色分けの注意点（赤い地）と見分けられるよう下線も付ける', /\.examMark-w \{ background: var\(--exam-mark-w\); box-shadow: inset 0 -2px 0 var\(--exam-mark-w-line\); \}/.test(css2) && (css2.match(/--exam-mark-w:/g) || []).length === 3);
-  mk('saveExamMarks')({ '新司法試験|7|民法|jikkan': [{ p: 0, s: 0, e: 7, c: 'g', t: '本問は易しい。' }, { p: 0, s: 7, e: 18, c: 'w', t: '答案は不十分であった。' }] });
+  // v34.24：色分けの赤い地が無くなったので、注意点の下線はやめた（地の色だけ）
+  check('注意点はオレンジの地だけで描く（下線は付けない）', /\.examMark-w \{ background: var\(--exam-mark-w\); \}/.test(css2) && (css2.match(/--exam-mark-w:/g) || []).length === 3);
+  check('加点は黄緑（前の色分けの良い例の色）で描き、明るい・暗い画面の両方に色がある', /\.examMark-k \{ background: var\(--exam-mark-k\); \}/.test(css2) && /\.examMarkTag-k \{ background: var\(--exam-mark-k\); \}/.test(css2) && /--exam-mark-k: #c9f0d9;/.test(css2) && (css2.match(/--exam-mark-k:/g) || []).length === 3);
+  mk('saveExamMarks')({ '新司法試験|7|民法|jikkan': [{ p: 0, s: 0, e: 7, c: 'k', t: '本問は易しい。' }, { p: 0, s: 7, e: 18, c: 'w', t: '答案は不十分であった。' }] });
   const wList = mk('examMarksListHtml')(mk('examDocsState'), gSubj, false);
-  check('引いたところの一覧で、自分の注意点の数と札を出し、全年度の一覧へのボタンを置く', /採点実感（2件・うち加点事由 1件・自分の注意点 1件）/.test(wList) && /<span class="examMarkTag examMarkTag-w">自分の注意点<\/span><mark class="examMark examMark-w">答案は不十分/.test(wList) && /data-act="mkWarnAll"/.test(wList), wList);
-  check('解いている間は、自分の注意点の数も出さない', !/自分の注意点 1件/.test(mk('examMarksListHtml')(mk('examDocsState'), gSubj, true)));
+  check('引いたところの一覧で、注意点の数と札を出し、全年度の一覧へのボタンを置く', /採点実感（2件・うち加点 1件・注意点 1件）/.test(wList) && /<span class="examMarkTag examMarkTag-w">注意点<\/span><mark class="examMark examMark-w">答案は不十分/.test(wList) && /data-act="mkWarnAll"[^>]*>⚠️ 全年度の注意点を見る/.test(wList), wList);
+  check('解いている間は、注意点の数も出さない', !/注意点 1件/.test(mk('examMarksListHtml')(mk('examDocsState'), gSubj, true)));
 
   // 全年度の一覧：科目の順→司法・予備→新しい年度→出題趣旨・採点実感→場所の順。ほかの色・壊れた値は入れない
   const allMarks = {
@@ -1439,7 +1456,7 @@ console.log('\n■ 過去問の資料：段落の頭の字下げ・マーカー�
   eq('集めたものは、保存の鍵と並びの番号を持つ', [col[2].key, col[2].i, col[2].year, col[2].kind], ['新司法試験|7|民法|shushi', 0, 7, 'shushi']);
   mk('saveExamMarks')(allMarks);
   mk('examDocsState.mkWarnOpen = false;');
-  check('年度の一覧の画面の、全年度の自分の注意点（閉じているときは件数だけ）', /自分の注意点（全年度・6件）/.test(mk('examMarksWarnListHtml')(mk('examDocsState'), null)) && !/民法R5実感/.test(mk('examMarksWarnListHtml')(mk('examDocsState'), null)));
+  check('年度の一覧の画面の、全年度の注意点（閉じているときは件数だけ）', /⚠️ 注意点（全年度・6件）/.test(mk('examMarksWarnListHtml')(mk('examDocsState'), null)) && !/民法R5実感/.test(mk('examMarksWarnListHtml')(mk('examDocsState'), null)));
   mk('examDocsState.mkWarnOpen = true;');
   const wAll = mk('examMarksWarnListHtml')(mk('examDocsState'), null);
   check('開くと、科目ごとに件数・年度・資料・文を出し、押すとその場所へ（mkWarnGo）', /憲法（1件）/.test(wAll) && /民法（5件）/.test(wAll) && /司法 令和7年 🎯出題趣旨/.test(wAll) && /予備 令和8年/.test(wAll) && /data-act="mkWarnGo" data-key="新司法試験\|7\|民法\|jikkan" data-mi="0"/.test(wAll) && wAll.indexOf('憲法R6') < wAll.indexOf('民法R7趣旨前'), wAll);

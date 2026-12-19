@@ -1,7 +1,9 @@
 /* ▼▼▼ 過去問の資料のマーカー（js/exam-marks.js、v34.0〜） ▼▼▼ */
-// 問題・出題趣旨・採点実感の文に、3色（黄・青・ピンク）のマーカーを引く。採点実感だけは4色目の「加点事由」（v34.15〜。v34.17 で出題趣旨から採点実感へ、色は緑から紫へ）も引ける。
-// 出題趣旨・採点実感では5色目の「自分の注意点」（オレンジ＋下線、v34.22〜）も引ける。採点実感の色分けの「注意点」（試験委員の指摘・赤）とは別の、自分が気を付けたい点の印。
-// 「自分の注意点」は、年度の一覧の画面で全年度・全科目をまとめて見られる（examMarksWarnListHtml）。
+// 問題・出題趣旨・採点実感の文に、3色（黄・青・ピンク）のマーカーを引く。
+// 採点実感だけは4色目の「加点」（黄緑、v34.24〜）も、出題趣旨・採点実感では5色目の「注意点」（オレンジ、v34.22〜。v34.23 までの名は「自分の注意点」）も引ける。
+// v34.24 で採点実感の自動の色分け（良い例・注意点）をやめ（ユーザーの指定）、色はすべて自分で引くマーカーにした。
+// v34.15〜v34.23 の「加点事由」（紫、保存の色は g）は、いったん出さない（引けない・描かない・一覧に出さない）が、保存には残す（EXAM_MARK_KEEP）。
+// 「注意点」は、年度の一覧の画面で全年度・全科目をまとめて見られる（examMarksWarnListHtml）。
 // 引き方：
 //   ① 文字をなぞって選ぶ → 画面の下に出る色のボタン（「消す」で、選んだところのマーカーを消す）
 //   ② 「文をタップで引く」をオンにして文を押す → その文（。まで）全体に引く。同じ色で引いてある文を押すと消す
@@ -9,27 +11,32 @@
 // 「引いたところ」の一覧（年度・科目ごと）から、その場所へ飛べる。
 //
 // 保存：ronshoExamMarksV1（他の端末にも同期・手動バックアップの対象）
-//   形：{ "新司法試験|7|民法|jikkan": [ { p: 段落の番号, s: 始まり, e: 終わり（その字は含まない）, c: 'y'|'b'|'p'|'g'（加点事由）|'w'（自分の注意点）, t: 引いた文 } ] }
+//   形：{ "新司法試験|7|民法|jikkan": [ { p: 段落の番号, s: 始まり, e: 終わり（その字は含まない）, c: 'y'|'b'|'p'|'k'（加点）|'w'（注意点）|'g'（前の加点事由。出さない）, t: 引いた文 } ] }
 //   位置は段落の文字の位置。資料を作り直して文がずれたときのため、引いた文（t）も持ち、
 //   位置の文が t と違えば、同じ段落→ほかの段落の順に t を探し直す（見つからなければ一覧にだけ出す）。
 const EXAM_MARKS_KEY = 'ronshoExamMarksV1';
-// kinds があれば、その資料でだけ引ける色（加点事由は採点実感だけ。v34.17〜。v34.15・v34.16 は出題趣旨だった）
+// kinds があれば、その資料でだけ引ける色（加点は採点実感だけ、注意点は出題趣旨・採点実感だけ）
 // tag があれば、一覧で札と数を出す色
 const EXAM_MARK_COLORS = [
   { id: 'y', label: '黄' },
   { id: 'b', label: '青' },
   { id: 'p', label: 'ピンク' },
-  { id: 'g', label: '加点事由', kinds: ['jikkan'], tag: true },
-  { id: 'w', label: '自分の注意点', kinds: ['shushi', 'jikkan'], tag: true }
+  { id: 'k', label: '加点', kinds: ['jikkan'], tag: true },
+  { id: 'w', label: '注意点', kinds: ['shushi', 'jikkan'], tag: true }
 ];
-// 全年度の一覧にまとめる色（自分の注意点）
+// 引けない・描かないが、保存からは消さない色（前の加点事由 g。v34.24 でいったんやめた。ユーザーの指定）。
+// 同じ段落に引き直しても、重ならないところの g はそのまま残る（examMarksApply）
+const EXAM_MARK_KEEP = ['g'];
+// 全年度の一覧にまとめる色（注意点）
 const EXAM_MARK_WARN = 'w';
-function examMarksColorOk(c) { return EXAM_MARK_COLORS.some(x => x.id === c); }
+function examMarksColorOk(c) { return EXAM_MARK_COLORS.some(x => x.id === c) || EXAM_MARK_KEEP.indexOf(c) >= 0; }
+// 画面に出す色か（描く・一覧に出す）
+function examMarksColorShown(c) { return EXAM_MARK_COLORS.some(x => x.id === c); }
 // 資料（kind）で引ける色。kind が無ければ全部
 function examMarksColorsFor(kind) {
   return EXAM_MARK_COLORS.filter(x => !x.kinds || !kind || x.kinds.indexOf(kind) >= 0);
 }
-// その資料で実際に引く色：選んでいる色が引けない資料（加点事由を選んで問題を押したなど）では黄
+// その資料で実際に引く色：選んでいる色が引けない資料（加点を選んで問題を押したなど）では黄
 function examMarksColorIn(c, kind) {
   return examMarksColorsFor(kind).some(x => x.id === c) ? c : 'y';
 }
@@ -101,7 +108,7 @@ function examMarksByPara(resolved) {
 function examMarksForDoc(examType, year, subject, kind, paras) {
   const list = loadExamMarks()[examMarksDocKey(examType, year, subject, kind)];
   if (!Array.isArray(list) || list.length === 0) return null;
-  return examMarksByPara(examMarksResolve(paras, list));
+  return examMarksByPara(examMarksResolve(paras, list).filter(r => examMarksColorShown(r.c)));
 }
 // 段落の [a, b) の部分を、マーカーを入れてHTMLにする（marks は examMarksByPara の1段落分）
 function examMarksSliceHtml(text, a, b, marks) {
@@ -228,7 +235,7 @@ function examMarksToolsHtml(view, kinds) {
   const ks = Array.isArray(kinds) && kinds.length > 0 ? kinds : null;
   const colors = EXAM_MARK_COLORS.filter(c => !c.kinds || !ks || ks.some(k => c.kinds.indexOf(k) >= 0));
   // タブで1つの資料を見ているときは、その資料で実際に引く色を選んでいる色として見せる
-  const cur = ks && ks.length === 1 ? examMarksColorIn(v.mkColor, ks[0]) : v.mkColor;
+  const cur = ks && ks.length === 1 ? examMarksColorIn(v.mkColor, ks[0]) : (examMarksColorShown(v.mkColor) ? v.mkColor : 'y');
   const only = c => c.kinds && ks && ks.length > 1 ? '（' + c.kinds.map(k => (EXAM_DOCS_KINDS.find(x => x.id === k) || { label: k }).label).join('・') + '）' : '';
   const curDef = EXAM_MARK_COLORS.find(x => x.id === cur);
   return '<div class="examMarkTools">'
@@ -250,7 +257,9 @@ function examMarksListHtml(st, subjData, locked) {
     const list = map[examMarksDocKey(st.examType, st.year, st.subject, k.id)];
     if (!Array.isArray(list) || list.length === 0) return;
     const paras = subjData && subjData[k.id] && Array.isArray(subjData[k.id].paras) ? subjData[k.id].paras : [];
-    const rs = examMarksResolve(paras, list).filter(r => r.t);
+    const rs = examMarksResolve(paras, list).filter(r => r.t && examMarksColorShown(r.c));
+    // 出さない色（前の加点事由）しか無い資料は、見出しも出さない
+    if (rs.length === 0) return;
     rs.sort((a, b) => (a.p == null) - (b.p == null) || (a.p || 0) - (b.p || 0) || a.s - b.s);
     total += rs.length;
     groups.push({ kind: k, rs: rs, hidden: locked && k.id !== 'mondai' });
@@ -259,7 +268,7 @@ function examMarksListHtml(st, subjData, locked) {
   let html = '<div class="examMarkList">'
     + '<button type="button" class="examMarkListHead" data-act="mkList" aria-expanded="' + open + '">' + (open ? '▾' : '▸') + ' 🖍 引いたところ（' + total + '件）</button>';
   if (!open) return html + '</div>';
-  const more = '<div class="examMarkListMore"><button type="button" class="stackBtn" data-act="mkWarnAll">⚠️ 全年度の自分の注意点を見る</button></div>';
+  const more = '<div class="examMarkListMore"><button type="button" class="stackBtn" data-act="mkWarnAll">⚠️ 全年度の注意点を見る</button></div>';
   if (total === 0) return html + '<div class="examMarkListNote">この年度・科目では、まだマーカーを引いていません。</div>' + more + '</div>';
   groups.forEach(g => {
     const tags = g.hidden ? [] : EXAM_MARK_COLORS.filter(c => c.tag).map(c => ({ c: c, n: g.rs.filter(r => r.c === c.id).length })).filter(x => x.n > 0);
@@ -287,7 +296,7 @@ function examMarksTagHtml(c) {
   return def && def.tag ? '<span class="examMarkTag examMarkTag-' + c + '">' + def.label + '</span>' : '';
 }
 
-// --- 全年度の「自分の注意点」（v34.22〜） ---
+// --- 全年度の「注意点」（v34.22〜。v34.23 までの名は「自分の注意点」） ---
 // 保存しているマーカーから、色 c のものを全部集める。科目（examDocsSubjects の順）→試験→新しい年度→資料→場所の順
 function examMarksCollect(map, c) {
   const m = map && typeof map === 'object' ? map : {};
@@ -310,15 +319,15 @@ function examMarksCollect(map, c) {
     || rank(exams, a.examType) - rank(exams, b.examType) || b.year - a.year || rank(kinds, a.kind) - rank(kinds, b.kind) || a.p - b.p || a.s - b.s);
   return out;
 }
-// 年度の一覧の画面に出す、全年度の自分の注意点（科目ごと）。解いている年度・科目の分は文を隠す
+// 年度の一覧の画面に出す、全年度の注意点（科目ごと）。解いている年度・科目の分は文を隠す
 function examMarksWarnListHtml(st, practice) {
   const items = examMarksCollect(loadExamMarks(), EXAM_MARK_WARN);
   const open = !!st.mkWarnOpen;
   let html = '<div class="examMarkList examMarkWarnList" id="examMarkWarnList">'
-    + '<button type="button" class="examMarkListHead" data-act="mkWarnList" aria-expanded="' + open + '">' + (open ? '▾' : '▸') + ' ⚠️ 自分の注意点（全年度・' + items.length + '件）</button>';
+    + '<button type="button" class="examMarkListHead" data-act="mkWarnList" aria-expanded="' + open + '">' + (open ? '▾' : '▸') + ' ⚠️ 注意点（全年度・' + items.length + '件）</button>';
   if (!open) return html + '</div>';
-  html += '<div class="examMarkListNote">出題趣旨・採点実感で「自分の注意点」のマーカーを引いたところを、全年度・全科目まとめて出します。押すとその場所へ。</div>';
-  if (items.length === 0) return html + '<div class="examMarkListNote">まだありません。出題趣旨・採点実感を開いて、マーカーの色で「自分の注意点」を選んで引いてください。</div></div>';
+  html += '<div class="examMarkListNote">出題趣旨・採点実感で「注意点」のマーカーを引いたところを、全年度・全科目まとめて出します。押すとその場所へ。</div>';
+  if (items.length === 0) return html + '<div class="examMarkListNote">まだありません。出題趣旨・採点実感を開いて、マーカーの色で「注意点」を選んで引いてください。</div></div>';
   let subj = null;
   items.forEach(it => {
     if (it.subject !== subj) {
@@ -354,7 +363,7 @@ function examMarksHandleAction(el) {
   const act = el.dataset.act;
   if (act === 'mkColor') {
     const v = loadExamDocsView();
-    if (examMarksColorOk(el.dataset.c)) v.mkColor = el.dataset.c;
+    if (examMarksColorShown(el.dataset.c)) v.mkColor = el.dataset.c;
     saveExamDocsView(v);
     renderExamDocs();
     return;
@@ -385,7 +394,7 @@ function examMarksHandleAction(el) {
     return;
   }
   if (act === 'mkWarnAll') {
-    // 年度の一覧の画面へ戻り、全年度の自分の注意点を開いて見せる
+    // 年度の一覧の画面へ戻り、全年度の注意点を開いて見せる
     st.year = null;
     st.message = '';
     st.mkWarnOpen = true;
@@ -561,7 +570,7 @@ function examMarksBarAction(what, color) {
   if (what === 'close') { examMarksClearSelection(); examMarksHideBar(); return; }
   if (what !== 'color' && what !== 'erase') return;
   const kind = examMarksUi.mode === 'edit' ? examMarksUi.editing && examMarksUi.editing.kind : examMarksUi.pending && examMarksUi.pending.kind;
-  // その資料で引けない色（採点実感のほかで加点事由）は引かない
+  // その資料で引けない色（採点実感のほかで加点など）は引かない
   if (what === 'color' && !examMarksColorsFor(kind).some(x => x.id === color)) return;
   const c = what === 'color' ? color : null;
   if (examMarksUi.mode === 'sel' && examMarksUi.pending) {
