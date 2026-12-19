@@ -434,8 +434,8 @@ function loadExamDocsView() {
     if (v && typeof v.hl === 'boolean') d.hl = v.hl;
     if (v && (v.filter === 'all' || v.filter === 'bad' || v.filter === 'good')) d.filter = v.filter;
     if (v && Number.isInteger(v.minutes) && v.minutes >= 1 && v.minutes <= EXAM_DOCS_MINUTES_MAX) d.minutes = v.minutes;
-    // 'g'＝加点事由（採点実感だけ。v34.15〜、v34.17 で出題趣旨から採点実感へ）、'w'＝自分の注意点（出題趣旨・採点実感。v34.22〜）
-    if (v && (v.mkColor === 'y' || v.mkColor === 'b' || v.mkColor === 'p' || v.mkColor === 'g' || v.mkColor === 'w')) d.mkColor = v.mkColor;
+    // 'k'＝加点（採点実感だけ。v34.24〜）、'w'＝注意点（出題趣旨・採点実感。v34.22〜）。前の加点事由 'g' は v34.24 でやめたので黄に戻す
+    if (v && (v.mkColor === 'y' || v.mkColor === 'b' || v.mkColor === 'p' || v.mkColor === 'k' || v.mkColor === 'w')) d.mkColor = v.mkColor;
     if (v && typeof v.mkTap === 'boolean') d.mkTap = v.mkTap;
     if (v && (v.hlUnit === 'clause' || v.hlUnit === 'sent')) d.hlUnit = v.hlUnit;
   } catch (e) {}
@@ -658,22 +658,9 @@ function examDocsPanelHtml(st, data, kind, view, readMap, locked) {
     html += '<div class="examDocLocked">🔒 解き終えるまで閉じています。<br>「✅ 書き終えた」を押すと開きます。</div></section>';
     return html;
   }
-  // 色分けの手直し・学習（v34.7、js/exam-hl.js）
-  const hlCtx = kind.id === 'jikkan' && typeof examHlContext === 'function' ? examHlContext(st.examType, st.year, st.subject, !!st.hlEdit && view.hl) : null;
-  if (kind.id === 'jikkan') {
-    const c = examDocsCountMarks(doc.paras, hlCtx);
-    html += '<div class="examHlBar">'
-      + '<label class="examHlToggle"><input type="checkbox" data-act="toggleHl"' + (view.hl ? ' checked' : '') + '> 色分け</label>'
-      + '<span class="examHlCount"><span class="examHlGood">良い例 ' + c.good + '</span> <span class="examHlBad">注意点 ' + c.bad + '</span></span>'
-      + '<span class="examHlFilters">'
-      + [['all', 'すべて'], ['bad', '注意点だけ'], ['good', '良い例だけ']].map(f =>
-        '<button type="button" class="examHlFilterBtn' + (view.filter === f[0] ? ' active' : '') + '" data-act="hlFilter" data-filter="' + f[0] + '">' + f[1] + '</button>').join('')
-      + '</span>'
-      + '<span class="examHlNote">言い回しで機械的に判定し、手で直した文とそこから学んだ言い回しを優先します</span>'
-      + (typeof examHlToolsHtml === 'function' ? examHlToolsHtml(st) : '')
-      + '</div>';
-  }
-  const opts = kind.id === 'jikkan' ? { hl: view.hl, filter: view.filter, cases: true, hlCtx: hlCtx } : { hl: false, filter: 'all', cases: kind.id === 'shushi' };
+  // 採点実感の自動の色分け（良い例・注意点、案5）と、その手直し・学習（js/exam-hl.js）は、v34.24 でやめた（ユーザーの指定）。
+  // 色はすべて自分で引くマーカー（加点・注意点など）にする。手直しのデータ（ronshoExamHlFixV1）は同期・バックアップに残す
+  const opts = { hl: false, filter: 'all', cases: kind.id === 'shushi' || kind.id === 'jikkan' };
   // マーカー（v34.0、js/exam-marks.js）
   if (typeof examMarksForDoc === 'function') opts.marks = examMarksForDoc(st.examType, st.year, st.subject, kind.id, doc.paras);
   if (Array.isArray(doc.tables)) opts.tables = doc.tables;
@@ -794,7 +781,7 @@ async function renderExamDocs() {
     if (seq !== examDocsRenderSeq) return;
     els.view.innerHTML = examDocsHomeHtml(st, index, saved);
     els.view.dataset.renderedFor = '';
-    // 資料の画面の「全年度の自分の注意点を見る」から来たときは、その一覧まで送る
+    // 資料の画面の「全年度の注意点を見る」から来たときは、その一覧まで送る
     if (st.mkWarnScroll) {
       st.mkWarnScroll = false;
       const w = document.getElementById('examMarkWarnList');
@@ -830,7 +817,7 @@ async function renderExamDocs() {
   // マーカーを引くときに段落の文を引けるよう、今開いている資料の段落を覚えておく（js/exam-marks.js）
   st.docParas = {};
   EXAM_DOCS_KINDS.forEach(k => { if (subjData && subjData[k.id] && Array.isArray(subjData[k.id].paras)) st.docParas[k.id] = subjData[k.id].paras; });
-  // 全年度の「自分の注意点」から開いたときは、そのマーカーの場所を探す（js/exam-marks.js、v34.22〜）
+  // 全年度の「注意点」から開いたときは、そのマーカーの場所を探す（js/exam-marks.js、v34.22〜）
   if (typeof examMarksFindFocus === 'function') examMarksFindFocus(st);
   html += examDocsPracticeBarHtml(st, !!(subjData && subjData.mondai));
   if (st.message) html += '<div class="examDocMessage">' + escapeHtml(st.message) + '</div>';
@@ -952,7 +939,7 @@ function examDocsHomeHtml(st, index, saved) {
     + '<br>一度開いた年度は、この端末に控えが残り、オフラインでも読めます。</div>';
   html += '<div class="examDocSaveAll"><button type="button" class="stackBtn" data-act="saveAll"' + (st.saveAllRunning ? ' disabled' : '') + '>📥 全年度をこの端末に保存（約' + (Math.round(totalBytes / 100000) / 10) + 'MB）</button>'
     + '<span class="examDocSaveAllState">' + escapeHtml(st.saveAllText || ('保存済み ' + savedCount + '／' + allCount + '年度')) + '</span></div>';
-  // 全年度の「自分の注意点」（js/exam-marks.js、v34.22〜）
+  // 全年度の「注意点」（js/exam-marks.js、v34.22〜）
   if (typeof examMarksWarnListHtml === 'function') html += examMarksWarnListHtml(st, loadExamPractice());
   html += '<div class="examDocYears">';
   list.forEach(y => {
