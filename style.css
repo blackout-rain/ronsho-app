@@ -2481,16 +2481,13 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .writeSwatchFree { position: relative; font: 12px sans-serif; color: #000; padding: 0 6px; }
 .writeSwatchFree input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .writeNoticeBox { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: var(--tint-1); border: 1px solid var(--border-strong); font-size: 14px; line-height: 1.6; }
-.writeViewSwitch { display: none; gap: 6px; margin: 8px 0; }
+/* v35.1：見本は「🖨 印刷の見本」を押したときだけ（書く欄はいつも全幅） */
+.writeViewSwitch { display: flex; gap: 6px; margin: 8px 0; }
 .writeViewSwitch button { min-height: 40px; font-size: 14px; }
 .writeViewSwitch button.active { outline: 2px solid var(--text-secondary2); }
-.writeWrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 8px; }
-@media (max-width: 1179px) {
-  .writeViewSwitch { display: flex; }
-  .writeWrap { grid-template-columns: minmax(0, 1fr); }
-  .writeWrap:not(.writeShowPreview) .writePreviewPane { display: none; }
-  .writeWrap.writeShowPreview .writeEditor { display: none; }
-}
+.writeWrap { margin-top: 8px; }
+.writeWrap:not(.writeShowPreview) .writePreviewPane { display: none; }
+.writeWrap.writeShowPreview .writeEditor { display: none; }
 .writeEditor {
   background: #fff; color: #000; border-radius: 6px; padding: 18px clamp(10px, 2.5vw, 28px); box-shadow: 0 1px 0 #0001, 0 4px 14px #0002;
   font: 700 16px/1.8 "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
@@ -2519,8 +2516,7 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .writeAdd:hover { border-color: #2e6f8e; color: #2e6f8e; }
 .writeAddSec { margin-top: 4px; }
 .writeEmpty { color: #6b7780; font: 14px sans-serif; padding: 12px 0; }
-.writePreviewPane { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; background: var(--tint-2); border-radius: 6px; padding: 10px; }
-@media (max-width: 1179px) { .writePreviewPane { position: static; max-height: none; } }
+.writePreviewPane { background: var(--tint-2); border-radius: 6px; padding: 10px; }
 .writePreviewHead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 14px; margin-bottom: 8px; }
 #writePreview { display: grid; gap: 14px; }
 .wpPageWrap { position: relative; overflow: hidden; background: #fff; box-shadow: 0 1px 0 #0001, 0 4px 14px #0002; }
@@ -2530,7 +2526,7 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
   font: 700 7pt/10pt "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
-.wpCols { columns: 2; column-gap: 8mm; column-rule: 1.2px solid #000; column-fill: auto; height: 100%; }
+.wpCols { columns: 2; column-gap: 8mm; column-fill: auto; height: 100%; }
 .wpChunk { break-inside: avoid; -webkit-column-break-inside: avoid; margin-bottom: 10pt; }
 .wpHead, .wpTitle { margin-bottom: 10pt; }
 .wpLine { text-indent: 1em; }

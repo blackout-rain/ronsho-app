@@ -2,7 +2,7 @@
    ・論証の間の空行・見出し（<分野>・【項目】）はアプリが入れる。入力は論証の中身だけ
    ・並びは entries の順。分野→項目→論証 のまとまりはいつも保つ（writeNormalizeOrder）
    ・本文は文字の色・背景の色を選んで付ける。★・年度・参照の色は今の文書と同じに自動で付く
-   ・印刷は A4横・中央に線の2段。論証が段の途中で切れないよう、論証ごと次の段・次のページへ送る
+   ・印刷は A4横の2段（v35.1 から画面・印刷とも中央の線なし。.docx は境界線あり）。論証が段の途中で切れないよう、論証ごと次の段・次のページへ送る
    ・.docx に書き出せる（「📥 データ」でそのまま取り込める形。控え・Word で開く用）
    論証は論点名（title）で学習記録とつながっているので、論点名を変えたら moveStudyLogToNewTitle で付け替える */
 
@@ -966,6 +966,8 @@ function writeInitEvents() {
   document.getElementById('writeDocxBtn').addEventListener('click', () => { writeFlushBodies(); writeExportDocx(); });
   document.getElementById('writeImportantOnlyChk').addEventListener('change', e => { writePrintImportantOnly = e.target.checked; writeSchedulePreview(0); });
   document.getElementById('writeExcludeMemorizedChk').addEventListener('change', e => { writePrintExcludeMemorized = e.target.checked; writeSchedulePreview(0); });
+  // 押したときに書く欄からフォーカスが外れると、論証の下のボタンが消えて画面が縮み、押した所がずれる（v35.1）
+  document.getElementById('writeViewSwitch').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
   document.querySelectorAll('#writeViewSwitch button').forEach(b => b.addEventListener('click', () => {
     const wrap = document.getElementById('writeWrap');
     wrap.classList.toggle('writeShowPreview', b.dataset.view === 'preview');

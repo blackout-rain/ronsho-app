@@ -2170,7 +2170,14 @@ console.log('\n■ 「✍️ 書く」：年度の色・本文の形・並び・
   eq('年度の欄・出典も同じ', [back[0].yearLine, back[0].source, back[0].year], ['S48,新H28,R4,予H23\u3000ス3', '趣旨15,合格8', '新H28|#2fff2e;R4|#2fff2e;予H23|#00dcff']);
   eq('本文の色・背景・改行も同じ', w('writeRunsToHtml(writeHtmlToRuns(' + JSON.stringify(back[0].bodyHtml) + '))'), list[0].bodyHtml);
   const xml = w('writeDocumentXml(writeBuildParaRuns("民法", entries))');
-  check('A4横・2段・中央に線', /w:orient="landscape"/.test(xml) && /<w:cols w:num="2" w:sep="1"/.test(xml));
+  check('.docx は A4横・2段・中央に線（今の文書と同じ形。線を消したのは画面と印刷だけ）', /w:orient="landscape"/.test(xml) && /<w:cols w:num="2" w:sep="1"/.test(xml));
+  {
+    // v35.1：見本と印刷は中央の線なし。見本は「🖨 印刷の見本」を押したときだけ出し、書く欄は全幅
+    const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+    const cols = (css.match(/\.wpCols \{[^}]*\}/) || [''])[0];
+    check('印刷・見本：中央に線を引かない', cols && !/column-rule/.test(cols), cols);
+    check('「書く」：見本は押したときだけ（書く欄と横に並べない）', /\.writeWrap:not\(\.writeShowPreview\) \.writePreviewPane \{ display: none; \}/.test(css) && !/\.writeWrap \{[^}]*grid-template-columns/.test(css));
+  }
   check('論点名は次の段落と分離しない・本文は段落を分割しない', /<w:keepNext\/>/.test(xml) && /<w:keepLines\/>/.test(xml));
   check('背景の色（網かけ）を書き出す', /<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"\/>/.test(xml));
   check('字は XML でエスケープする', w('writeDocumentXml([[{ text: "a<b>&", color: null, bold: true }]])').includes('a&lt;b&gt;&amp;'));
