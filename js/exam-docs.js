@@ -570,10 +570,11 @@ function openExamDocs(opts) {
   examDocsState.focusPara = o.focusPara == null || !Number.isFinite(Number(o.focusPara)) ? null : Number(o.focusPara);
   examDocsState.message = '';
   examDocsState.quitArmed = false;
-  examDocsState.open = true;
-  closeExamDocSheet();
+  // タブを押すと資料を閉じてトップへ行く（pastExamGoTop）ので、タブを先に切り替えてから開く
   const tabBtn = document.querySelector('.tabBtn[data-page="pastExamPage"]');
   if (tabBtn && !tabBtn.classList.contains('active')) tabBtn.click();
+  examDocsState.open = true;
+  closeExamDocSheet();
   const els = examDocsEls();
   if (els.page) els.page.classList.add('examDocsOpen');
   renderExamDocs();
@@ -589,6 +590,15 @@ function closeExamDocs() {
   if (els.page) els.page.classList.remove('examDocsOpen');
   if (els.view) els.view.innerHTML = '';
   examDocsUpdateTimer();
+}
+// 「📝 過去問ログ」のタブを押したとき：資料・年度の一覧・下の小さな画面を閉じて、表とランキングのトップへ
+function pastExamGoTop() {
+  const wasOpen = examDocsState.open;
+  closeExamDocSheet();
+  if (wasOpen) {
+    closeExamDocs();
+    window.scrollTo(0, 0);
+  }
 }
 function renderExamDocsIfOpen() {
   if (examDocsState.open) renderExamDocs();

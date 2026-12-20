@@ -113,6 +113,35 @@ async function testDevice(dev) {
     }
     check(tabOk === tabs.length, `全${tabs.length}タブが切り替わる（${tabOk}/${tabs.length}）`);
 
+    // 「📝 過去問ログ」（v35.2〜）：資料・年度の一覧を開いていても、タブを押すとトップ（表）へ。
+    // ほかの画面から資料を開く（openExamDocs）ときは、タブを切り替えたうえで開いたまま
+    {
+      const tapP = async (loc) => { if (pw.devices[dev.desc].hasTouch) await loc.tap(); else await loc.click(); };
+      const pastTab = page.locator('.tabBtn[data-page="pastExamPage"]');
+      const state = () => page.evaluate(() => {
+        const pg = document.getElementById('pastExamPage');
+        const card = pg.querySelector('.pastMatrixCard');
+        return { active: pg.classList.contains('active'), docs: pg.classList.contains('examDocsOpen'), table: card.getBoundingClientRect().height > 0, view: document.getElementById('examDocView').innerHTML.trim() !== '' };
+      });
+      await page.locator('.tabBtn[data-page="studyPage"]').click();
+      await page.evaluate(() => openExamDocs({ examType: '新司法試験', year: null }));
+      await page.waitForTimeout(400);
+      const opened = await state();
+      check(opened.active && opened.docs && !opened.table && opened.view, '過去問ログ：ほかのタブから年度の一覧を開ける（開いたまま）', JSON.stringify(opened));
+      await tapP(pastTab);
+      await page.waitForTimeout(300);
+      const top1 = await state();
+      check(top1.active && !top1.docs && top1.table && !top1.view, '過去問ログ：年度の一覧を開いているときタブを押すとトップ（表）へ', JSON.stringify(top1));
+      await page.evaluate(() => openExamDocs({ examType: '新司法試験', year: null }));
+      await page.waitForTimeout(300);
+      await page.locator('.tabBtn[data-page="lawStockPage"]').click();
+      await page.waitForTimeout(200);
+      await tapP(pastTab);
+      await page.waitForTimeout(300);
+      const top2 = await state();
+      check(top2.active && !top2.docs && top2.table, '過去問ログ：ほかのタブから戻ってタブを押してもトップ（表）へ', JSON.stringify(top2));
+    }
+
     // 「✍️ 書く」（v35.0〜）：足す・打つ・色を付ける・保存・印刷の見本（WebKit で iPad の編集の動きを確かめる）
     {
       await page.evaluate(() => {
