@@ -681,6 +681,11 @@ function examDocsPanelHtml(st, data, kind, view, readMap, locked) {
   html += '</section>';
   return html;
 }
+// 資料の下の「📚 この年度・科目の論証」「⚖️ 出題趣旨・採点実感の判例」の欄を出すか（v35.3）。
+// 問題文を読んでいるときは出さない（出題趣旨・採点実感のタブだけ。ユーザーの指定）。3つ並べて読むときは出題趣旨も並んでいるので出す
+function examDocsShowRelated(kind, side) {
+  return !!side || kind !== 'mondai';
+}
 // subjData：開いている科目の資料。locked：解答中（出題趣旨・採点実感を閉じている）
 function examDocsRelatedHtml(st, subjData, locked) {
   const list = typeof entries !== 'undefined' ? examDocsRelatedEntries(entries, st.examType, st.year, st.subject) : [];
@@ -856,7 +861,7 @@ async function renderExamDocs() {
     html += examDocsPanelHtml(st, data, k, view, readMap, locked && k.id !== 'mondai');
   }
   if (typeof examMarksListHtml === 'function') html += examMarksListHtml(st, subjData, locked);
-  html += examDocsRelatedHtml(st, subjData, locked);
+  if (examDocsShowRelated(st.kind, side)) html += examDocsRelatedHtml(st, subjData, locked);
   // 1列で読むときは、横に長くならないよう幅をおさえて中央に置く（v32.2）
   if (!side) html = '<div class="examDocReadCol">' + html + '</div>';
   els.view.innerHTML = html;

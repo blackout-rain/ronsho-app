@@ -1966,7 +1966,11 @@ console.log('\n■ 出題趣旨の条文・判例：読み取り・索引・照�
   check('解答中は判例を隠す（段落へのボタンも出さない）', /解答中は隠しています/.test(rel(st, subjData, true)) && !/caseJump|examDocCaseRow/.test(rel(st, subjData, true)));
   check('出題趣旨・採点実感が入っていない科目には判例の欄を出さない', !/出題趣旨・採点実感の判例/.test(rel(st, { mondai: { paras: ['x'] } }, false)) && !/出題趣旨・採点実感の判例/.test(rel(st, null, false)));
   check('「出題趣旨」「採点実感」を押すと、その資料のその段落へ送る', /act === 'caseJump'[\s\S]{0,80}st\.kind = el\.dataset\.kind;\s*st\.focusPara = Number\(el\.dataset\.pi\)/.test(edJs));
-  check('描くときに開いている科目の資料と解答中かを渡す', /examDocsRelatedHtml\(st, subjData, locked\)/.test(edJs));
+  check('描くときに開いている科目の資料と解答中かを渡す（出すかは examDocsShowRelated で決める）', /if \(examDocsShowRelated\(st\.kind, side\)\) html \+= examDocsRelatedHtml\(st, subjData, locked\)/.test(edJs));
+  // v35.3：論証・判例の欄は、問題文のタブでは出さない（出題趣旨・採点実感のタブと、3つ並べて読むときだけ）
+  const showRel = rf('examDocsShowRelated');
+  eq('論証・判例の欄：問題文のタブでは出さない・出題趣旨・採点実感では出す・3つ並べるときは出す',
+    [showRel('mondai', false), showRel('shushi', false), showRel('jikkan', false), showRel('mondai', true)], [false, true, true, true]);
   // 採点実感を初めて開くと色分けの学習の表が届いて描き直す → 段落の目印が消えていた（v34.20 で直した）
   check('目印を付けた直後に描き直しても、少しのあいだは目印を付け直す（見えていなければ送る）', /st\.lastFocus\.key === examDocsRenderKey\(\) && Date\.now\(\) - st\.lastFocus\.at < EXAM_DOCS_REFOCUS_MS/.test(edJs) && /!focus\.again \|\| !examDocsInView\(target\)/.test(edJs));
   check('画面を押したら目印は付け直さない', /addEventListener\('click', \(e\) => \{\s*\/\/[^\n]*\n\s*examDocsState\.lastFocus = null;/.test(edJs));

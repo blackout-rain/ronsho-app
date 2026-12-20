@@ -142,6 +142,26 @@ async function testDevice(dev) {
       check(top2.active && !top2.docs && top2.table, '過去問ログ：ほかのタブから戻ってタブを押してもトップ（表）へ', JSON.stringify(top2));
     }
 
+    // 資料の下の「📚 この年度・科目の論証」「⚖️ 判例」の欄（v35.3〜）：問題文のタブでは出さず、出題趣旨・採点実感のタブだけ
+    {
+      const tapP = async (loc) => { if (pw.devices[dev.desc].hasTouch) await loc.tap(); else await loc.click(); };
+      await page.evaluate(() => openExamDocs({ examType: '新司法試験', year: 7, subject: '刑法', kind: 'mondai' }));
+      await page.waitForSelector('#examDocView .examDocKindTab', { timeout: 10000 });
+      await page.waitForTimeout(300);
+      const rel = () => page.evaluate(() => ({ related: !!document.querySelector('#examDocView .examDocRelated'), cases: !!document.querySelector('#examDocView .examDocCases') }));
+      const onMondai = await rel();
+      check(!onMondai.related && !onMondai.cases, '過去問の資料：問題文のタブでは論証・判例の欄を出さない', JSON.stringify(onMondai));
+      await tapP(page.locator('#examDocView .examDocKindTab[data-kind="shushi"]'));
+      await page.waitForTimeout(400);
+      const onShushi = await rel();
+      check(onShushi.related && onShushi.cases, '過去問の資料：出題趣旨のタブでは論証・判例の欄を出す', JSON.stringify(onShushi));
+      await page.screenshot({ path: path.join(dir, 'exam_related_shushi.png') });
+      await tapP(page.locator('#examDocView .examDocKindTab[data-kind="jikkan"]'));
+      await page.waitForTimeout(400);
+      check((await rel()).related, '過去問の資料：採点実感のタブでも論証の欄を出す');
+      await page.evaluate(() => closeExamDocs());
+    }
+
     // 「✍️ 書く」（v35.0〜）：足す・打つ・色を付ける・保存・印刷の見本（WebKit で iPad の編集の動きを確かめる）
     {
       await page.evaluate(() => {
