@@ -592,6 +592,9 @@ document.querySelectorAll('.tabBtn').forEach(btn => {
     document.getElementById(btn.dataset.page).classList.add('active');
     // 「✍️ 書く」から離れるとき、書きかけを保存し、ほかの画面を新しくする
     if (btn.dataset.page !== 'writePage' && typeof writeFlushOnLeave === 'function') writeFlushOnLeave();
+    // 「📝 過去問ログ」のタブを押したら、資料・年度の一覧を閉じてトップ（表）へ（v35.2）。
+    // 解答中の時間はそのまま（閉じても止まらない）。資料を開くとき（openExamDocs）は先にここを通ってから開く
+    if (btn.dataset.page === 'pastExamPage' && typeof pastExamGoTop === 'function') pastExamGoTop();
     if (btn.dataset.page === 'calendarPage') { renderCalendar(); renderTrendChart(); }
     if (btn.dataset.page === 'quizPage') renderQuizPage();
     if (btn.dataset.page === 'precedentPage') renderPrecedentPage();
