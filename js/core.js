@@ -1102,6 +1102,15 @@ async function handleFiles(files) {
       const prev = oldTouchedEntries.find(oe => oe.title === ne.title && oe.source);
       if (prev) ne.source = prev.source;
     });
+    // 「✍️ 書く」の履歴の名札（hid）を、同じ論点名の論証に引き継ぐ。ファイルに無くなった論証は「削除した」を残す（v35.4〜）
+    newEntries.forEach(ne => {
+      const prev = oldTouchedEntries.find(oe => oe.title === ne.title && oe.hid);
+      if (prev) ne.hid = prev.hid;
+    });
+    if (typeof writeHistRecord === 'function') {
+      const keptHids = new Set(newEntries.map(ne => ne.hid).filter(Boolean));
+      oldTouchedEntries.forEach(oe => { if (oe.hid && !keptHids.has(oe.hid)) writeHistRecord(oe, 'del'); });
+    }
     // 同じく、直接編集機能で手動で色付け・太字にした文言も、
     // 同一ないし類似の論証として引き継ぐ
     const carriedOverHighlightCount = (typeof carryOverManualHighlightsOnReimport === 'function')

@@ -1015,10 +1015,54 @@ async function loginSessionTest() {
   }
 }
 
+// 「✍️ 書く」の論証の履歴（ronshoWriteHistoryV1、v35.4〜）は、版の id ごとに自動で足し合わせる
+async function writeHistoryTest() {
+  const WH = 'ronshoWriteHistoryV1';
+  const T = 1700000000000;
+  const canon = x => loadDevice(null).api.canonicalJSON(x);
+  const merge = loadDevice(null).api.mergeWriteHistory;
+  const V = (id, at, b, op) => ({ id, at, op: op || 'edit', t: '94条2項', i: 1, y: '', s: '', b, c: '総則', sec: '', subj: '民法' });
+  console.log('\n■ W1: 書くの履歴の足し合わせ（順番・回数によらず同じ・両方の版が残る）');
+  {
+    const a = { h1: [V('base', 0, '前', 'base'), V('x', T + 10, 'Aで書いた')], h2: [V('y', T, '2つ目')] };
+    const b = { h1: [V('base', 0, '前', 'base'), V('z', T + 5, 'Bで書いた'), V('x', T + 20, 'Aの版をBが同じ日に書き足した')], h3: [V('w', T, '3つ目', 'del')] };
+    const ab = merge(a, b), ba = merge(b, a);
+    check('どちらから合わせても同じ', canon(ab) === canon(ba));
+    check('何度合わせても同じ', canon(merge(ab, b)) === canon(ab) && canon(merge(ab, ab)) === canon(ab));
+    check('2台で書いた版が両方残り、時刻の順に並ぶ', ab.h1.map(v => v.id).join(',') === 'base,z,x');
+    check('同じ版は、時刻の新しい方（その日の最後の内容）', ab.h1[2].b === 'Aの版をBが同じ日に書き足した');
+    check('片方にしかない論証の履歴も残る', !!ab.h2 && !!ab.h3);
+    const many = { h: [] };
+    for (let k = 0; k < 70; k++) many.h.push(V('v' + k, T + k, '版' + k));
+    const m = merge(many, {});
+    check('1つの論証の版は新しい方から50個', m.h.length === 50 && m.h[0].id === 'v20' && m.h[49].id === 'v69');
+    check('おかしな値（配列・null・idの無い版）でも止まらない', canon(merge(null, [])) === '{}' && !merge({ x: [null, { at: 1 }] }, { x: 'a' }).x);
+  }
+  console.log('\n■ W2: 2台で書いた（履歴だけが違う）→ 確認ポップアップを出さず、足し合わせて送る');
+  {
+    const seed = loadDevice(null);
+    seed.setLocal(K.entries, [mkEntry('民法A', '本文A', '民法')]);
+    const data = seed.api.snapshot();
+    data.writeHistory = { h1: [V('b1', T + 50, 'Bで書いた')] };
+    const gas = makeMockGas({ revision: 11, updatedAt: '2026-12-20T00:00:00.000Z', data });
+    const dev = loadDevice(gas);
+    dev.setLocal(K.entries, [mkEntry('民法A', '本文A', '民法')]);
+    dev.api.setRevision(10);
+    dev.api.markSynced(dev.api.snapshot());
+    dev.setLocal(WH, { h1: [V('a1', T + 70, 'Aで書いた')] });
+    await dev.api.pullFromCloud(false);
+    check('確認ポップアップは出ない', dev.getEl('driveSyncConflictModal').innerHTML === '');
+    check('この端末の履歴が、2台ぶんの足し合わせになる', dev.getLocal(WH, {}).h1.map(v => v.id).join(',') === 'b1,a1');
+    await dev.api.pushToCloud();
+    check('送るとクラウドも両方の版を持つ', gas.store.data.writeHistory.h1.length === 2);
+  }
+}
+
 (async () => {
   await e2e();
   await speechDarkPauseTest();
   await lawHistoryTest();
+  await writeHistoryTest();
   await pastExamLogsTest();
   await loginSessionTest();
   console.log('\n' + (failures === 0 ? '🎉 全チェック合格' : `⚠️ ${failures}件のチェックが不合格`));

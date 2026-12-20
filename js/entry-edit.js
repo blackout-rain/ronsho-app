@@ -221,10 +221,15 @@ function saveEntryEdit(idx) {
   const newBodyHtml = sanitizeEditedBodyHtml(bodyArea, allowedColors);
   const newBodyText = bodyHtmlToPlainText(newBodyHtml);
   const oldTitle = ent.title;
+  // 「✍️ 書く」の履歴にも残す（v35.4〜。変える前の内容も）
+  const histOn = typeof writeHistBefore === 'function' && (newTitle !== oldTitle || newBodyHtml !== (ent.bodyHtml || ''));
+  if (histOn) writeHistBefore(ent);
+  if (histOn) ent.editedAt = new Date().toISOString();
   ent.title = newTitle;
   ent.body = newBodyText;
   ent.bodyHtml = newBodyHtml;
   ent.hasManualBodyEdit = true;
+  if (histOn) writeHistRecord(ent, 'edit');
   ent.tags = tagsInput ? parseTagsInputValue(tagsInput.value) : (ent.tags || []);
   if (oldTitle !== newTitle) moveStudyLogToNewTitle(oldTitle, newTitle);
   saveEntries();
@@ -237,6 +242,8 @@ function saveEntryEdit(idx) {
 function deleteEntryConfirmed(ent) {
   if (!ent) return false;
   if (!confirm('「' + ent.title + '」を削除しますか？（学習記録・暗記度・苦手フラグなどは削除されません）')) return false;
+  // 「✍️ 書く」の履歴に「削除した」を残す（右の欄の一覧から戻せる。v35.4〜）
+  if (typeof writeHistRecord === 'function') { writeHistBefore(ent); writeHistRecord(ent, 'del'); }
   entries = entries.filter(x => x !== ent);
   const qi = quizPool.indexOf(ent);
   if (qi !== -1) {
