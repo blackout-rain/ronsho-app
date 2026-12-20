@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>論証集アプリ v35.3（過去問の資料の下の論証・判例の欄は、出題趣旨・採点実感のタブだけに出す）</title>
+<title>論証集アプリ v35.4（「書く」を印刷の並びに・右に論証の履歴・字の大きさを変えられる）</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0057e7">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,7 +25,7 @@ try {
 <script src="vendor/jszip/jszip.min.js"></script><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.3</span></h1>
+<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.4</span></h1>
 <div id="status"></div>
 <div id="syncConflictBanner" class="syncConflictBanner"></div>
 <div id="backupReminderBanner" class="backupReminderBanner"></div>
@@ -85,7 +85,7 @@ try {
 <!-- ▲▲▲ 新規追加：論証一覧タブ ここまで ▲▲▲ -->
 <!-- ▼▼▼ 「✍️ 書く」（v35.0〜。js/write.js） ▼▼▼ -->
 <div id="writePage" class="page">
-<div class="writeIntro">印刷と同じ見た目のまま、ここに直接書きます。<b>論証の間の空行・見出しはアプリが入れる</b>ので、書くのは論証の中身だけ。本文の文字を選んで色を付けられます（★・年度・参照の色は自動）。書いた内容は保存され、同期でほかの端末にも届きます。</div>
+<div class="writeIntro">印刷と同じ見た目のまま、ここに直接書きます。<b>論証の間の空行・見出しはアプリが入れる</b>ので、書くのは論証の中身だけ。本文の文字を選んで色を付けられます（★・年度・参照の色は自動）。書いた内容は保存され、同期でほかの端末にも届きます。右の欄には、押した論証の履歴（いつ作った・変えたか、前の版との違い）が出て、前の版に戻せます。</div>
 <div class="writeControls">
 <label>科目 <select id="writeSubjectSelect"></select></label>
 <label>分野 <select id="writeCatSelect"></select></label>
@@ -97,11 +97,15 @@ try {
 <button type="button" id="writeUndoBtn" disabled>元に戻す</button>
 <button type="button" id="writePrintBtn">🖨 印刷（A4横）</button>
 <button type="button" id="writeDocxBtn">📄 .docx に書き出す</button>
+<span class="writeToolGroup writeFontGroup"><span class="writeToolLabel">字</span><button type="button" id="writeFontMinusBtn" aria-label="字を小さく">A−</button><span id="writeFontSizeLabel" class="writeFontSize"></span><button type="button" id="writeFontPlusBtn" aria-label="字を大きく">A＋</button></span>
 </div>
 <div id="writeNotice"></div>
 <div id="writeViewSwitch" class="writeViewSwitch"><button type="button" data-view="edit" class="active">✍️ 書く</button><button type="button" data-view="preview">🖨 印刷の見本</button></div>
 <div id="writeWrap" class="writeWrap">
+<div class="writeEditWrap">
 <div id="writeEditor" class="writeEditor"></div>
+<aside id="writeHistory" class="writeHistory" aria-label="論証の履歴"></aside>
+</div>
 <div id="writePreviewPane" class="writePreviewPane">
 <div class="writePreviewHead"><b>印刷の見本（A4横・2段）</b> <span id="writePageCount"></span>
 <label><input type="checkbox" id="writeImportantOnlyChk"> ★★以上だけ</label>
@@ -606,6 +610,7 @@ try {
 <script src="js/duplicate-check.js"></script>
 <script src="js/entry-edit.js"></script>
 <script src="js/write.js"></script>
+<script src="js/write-history.js"></script>
 <script src="js/study-table.js"></script>
 <script src="js/quiz.js"></script>
 <script src="js/speech.js"></script>

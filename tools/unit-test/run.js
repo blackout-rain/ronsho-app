@@ -408,6 +408,7 @@ console.log('\n■ localStorageキーの同期登録漏れ');
     ronshoXpPastExamMigratedV1: 'XPの移行処理済みフラグ（端末ごとの内部管理）',
     ronshoExamDocsDB: '過去問の資料（問題・出題趣旨・採点実感）の控えの保存先（IndexedDBの名前。約4MBあり、各端末で取り直せる）',
     ronshoExamPracticeV1: '「時間を計って解く」の解答中の状態（その端末で解いている最中だけのもの）',
+    ronshoWriteFontSizeV1: '「✍️ 書く」の字の大きさ（画面の広さ・見やすさは端末ごとに違う。ユーザーの選択：端末ごと）',
     ronshoExamDocsViewV1: '過去問の資料の並べ方・色分け・マーカーの色と「文をタップで引く」の表示の好み（3列表示は画面の広さで選ぶもの。引いたマーカーそのものは ronshoExamMarksV1 で同期する）'
   };
   const syncCode = read('drive-sync.js');
@@ -2108,7 +2109,7 @@ console.log('\n■ 取り込み：【項目】の行・年度の欄・背景の�
 
 console.log('\n■ 「✍️ 書く」：年度の色・本文の形・並び・書き出し（v35.0）');
 {
-  const w = loadApp(['js/core.js', 'js/duplicate-check.js', 'js/entry-edit.js', 'js/write.js']);
+  const w = loadApp(['js/core.js', 'js/duplicate-check.js', 'js/entry-edit.js', 'js/write.js', 'js/write-history.js']);
   const segs = w('writeYearSegments')('S48,58,新H28,R4,予H29\u3000ス3,21');
   eq('年度の色：旧司→「新」から緑→「予」から水色、「ス」は水色', segs.map(s => s.map(t => t.text + ':' + t.color)),
     [['S48:#ff9900', '58:#ff9900', '新H28:#2fff2e', 'R4:#2fff2e', '予H29:#00dcff'], ['ス3:#00dcff', '21:#00dcff']]);
@@ -2190,6 +2191,74 @@ console.log('\n■ 「✍️ 書く」：年度の色・本文の形・並び・
   check('印刷：最初の論証に科目・分野・項目の見出しが付く', /民法[\s\S]*&lt;総則&gt;[\s\S]*【法律行為】/.test(chunks[0]));
   check('印刷：項目の無い論証の前に分野の見出しをもう一度', /&lt;総則&gt;/.test(chunks[2]) && !/【/.test(chunks[2]));
   check('印刷：年度・参照・★に今の文書の色', /#9900ff[\s\S]*#ff9900[\s\S]*#2fff2e[\s\S]*#00dcff[\s\S]*#f92269/.test(chunks[0]));
+}
+
+console.log('\n■ 「✍️ 書く」：論証の履歴・字の大きさ（v35.4）');
+{
+  const w = loadApp(['js/core.js', 'js/duplicate-check.js', 'js/entry-edit.js', 'js/write.js', 'js/write-history.js']);
+  // 日付に左右されないよう、時刻は決めて渡す（その土地の正午から）
+  const T = new Date(2026, 0, 10, 12, 0, 0).getTime();
+  const DAY = 86400000;
+  const E = (title, extra) => Object.assign({ title, body: title, bodyHtml: title, year: '', yearLine: '', category: '総則', section: '法律行為', subject: '民法', importance: 1 }, extra || {});
+  w('entries = ' + JSON.stringify([E('94条2項', { editedAt: new Date(T - 5 * DAY).toISOString() }), E('動機の不法'), E('憲A', { subject: '憲法' })]));
+  w('localStorage.removeItem(WRITE_HISTORY_KEY)');
+  const hist = () => w('writeHistLoad()');
+  eq('名札は科目・論点名・作成日から決まる（2台で同じ）', w('writeHistIdOf({ subject: "民法", title: "x" }) === writeHistIdOf({ subject: "民法", title: "x" })'), true);
+  check('名札は論証ごとに違う', w('writeHistIdOf({ subject: "民法", title: "x" }) !== writeHistIdOf({ subject: "民法", title: "y" })'));
+  // 初めて変える：変える前の内容を「記録を始める前」として残す
+  w('var a = entries[0]; writeHistBefore(a, ' + T + '); a.bodyHtml = "本文を書き換えた"; writeHistRecord(a, "edit", ' + T + ')');
+  const hid = w('a.hid');
+  check('論証に名札が付く', /^h/.test(hid), hid);
+  eq('変える前の内容と、変えたあとの版', hist()[hid].map(v => [v.op, v.b]), [['base', '94条2項'], ['edit', '本文を書き換えた']]);
+  eq('変える前の版の時刻は、最後に変えた日（editedAt）', hist()[hid][0].at, T - 5 * DAY);
+  w('writeHistBefore(a, ' + (T + 60000) + '); a.bodyHtml = "同じ日にもう一度"; writeHistRecord(a, "edit", ' + (T + 60000) + ')');
+  eq('同じ日の書き換えは1つの版にまとめる（その日の最後の内容）', hist()[hid].map(v => [v.op, v.b, v.at]), [['base', '94条2項', T - 5 * DAY], ['edit', '同じ日にもう一度', T + 60000]]);
+  eq('中身が同じなら版を作らない', w('writeHistRecord(a, "edit", ' + (T + DAY) + ')'), false);
+  w('a.section = "代理"; writeHistRecord(a, "edit", ' + (T + DAY) + ')');
+  eq('項目を移しただけでは版を作らない', hist()[hid].length, 2);
+  w('a.importance = 2; writeHistRecord(a, "edit", ' + (T + DAY) + ')');
+  eq('次の日は新しい版', hist()[hid].map(v => v.op), ['base', 'edit', 'edit']);
+  eq('前の版から何が変わったか', w('writeHistChangeWords(writeHistLoad()[a.hid][1], writeHistLoad()[a.hid][2])'), ['★']);
+  eq('本文の色だけ変えたとき', w('writeHistChangeWords({ t: "x", i: 1, y: "", s: "", b: "あい" }, { t: "x", i: 1, y: "", s: "", b: "あ<span style=\\"color:#ff00ff;\\"><b>い</b></span>" })'), ['本文の色']);
+  // ほかの画面・取り込みで変わっていたら、変える前に「ほかで変わった」版を残す
+  w('a.bodyHtml = "一覧の編集画面で変えた"; writeHistBefore(a, ' + (T + 2 * DAY) + '); a.bodyHtml = "書くで変えた"; writeHistRecord(a, "edit", ' + (T + 2 * DAY) + ')');
+  eq('ほかで変わった内容も残る', hist()[hid].slice(-2).map(v => [v.op, v.b]), [['outside', '一覧の編集画面で変えた'], ['edit', '書くで変えた']]);
+  // 違い
+  eq('字ごとの違い', w('writeHistDiff("権利の性質上、保障される", "権利の性質上、保障されない")'), [['=', '権利の性質上、保障され'], ['-', 'る'], ['+', 'ない']]);
+  eq('違いの所だけを前後の字と見せる', w('writeHistDiffHtml(writeHistDiff("あいうえおかきくけこさしすせそ", "あいうえおかきXけこさしすせそ"), 3)'), '…おかき<del>く</del><ins>X</ins>けこさ…');
+  eq('違いの字はエスケープする', w('writeHistDiffHtml(writeHistDiff("a", "<b>"), 3)'), '<del>a</del><ins>&lt;b&gt;</ins>');
+  // 元に戻す：作っただけの論証が消えたら履歴ごと消す・書いた論証が消えたら「削除した」
+  w('writeSubject = "民法"; var before = writeSubjectEntries("民法").map(e => JSON.parse(JSON.stringify(e)))');
+  w('var n = writeNewEntry("民法", "総則", "法律行為"); entries.push(n); var before2 = writeSubjectEntries("民法").map(e => JSON.parse(JSON.stringify(e)))');
+  check('作った論証に「作った」の版', w('writeHistLoad()[n.hid][0].op') === 'new');
+  w('entries = entries.filter(e => e !== n); writeHistAfterUndo(before2, "民法")');
+  eq('作っただけで消えた論証は、履歴ごと消す', w('!!writeHistLoad()[n.hid]'), false);
+  w('var b = entries[1]; writeHistBefore(b, ' + T + '); b.bodyHtml = "動機は書き換えた"; writeHistRecord(b, "edit", ' + T + '); var before3 = writeSubjectEntries("民法").map(e => JSON.parse(JSON.stringify(e))); entries = entries.filter(e => e !== b); writeHistAfterUndo(before3, "民法")');
+  eq('書いた論証が消えたら「削除した」', w('writeHistLoad()[b.hid].slice(-1)[0].op'), 'del');
+  const recent = w('writeHistRecent("民法").map(r => [r.title, r.deleted])');
+  check('最近変えた論証：消した論証も出る（新しい順）', JSON.stringify(recent[0]) === JSON.stringify(['動機の不法', true]) && recent.some(r => r[0] === '94条2項' && !r[1]), JSON.stringify(recent));
+  check('最近変えた論証：ほかの科目は出ない', !recent.some(r => r[0] === '憲A'));
+  // 版に戻す（消した論証は作り直す）
+  w('writeHistSelHid = b.hid; writeHistRestore(b.hid, writeHistLoad()[b.hid][0].id)');
+  const back = w('entries.find(e => e.hid === b.hid)');
+  check('消した論証を、選んだ版で戻す（同じ名札・項目の最後）', back && back.title === '動機の不法' && back.bodyHtml === '動機の不法' && back.section === '法律行為', JSON.stringify(back));
+  eq('戻した版が残る', w('writeHistLoad()[b.hid].slice(-1)[0].op'), 'restore');
+  w('writeHistRestore(a.hid, writeHistLoad()[a.hid][0].id)');
+  eq('今ある論証を前の版に戻す（★・本文）', w('[a.importance, a.bodyHtml]'), [1, '94条2項']);
+  eq('戻す前の内容も版に残る', w('writeHistLoad()[a.hid].slice(-2).map(v => [v.op, v.b])'), [['edit', '書くで変えた'], ['restore', '94条2項']]);
+  check('版の数には上限がある', w('(() => { const e = { subject: "民法", title: "上限", bodyHtml: "" }; for (let k = 0; k < 70; k++) { e.bodyHtml = "版" + k; writeHistRecord(e, "restore", ' + T + ' + k); } return writeHistLoad()[e.hid].length; })()') === 50);
+  // 字の大きさ（端末ごと）
+  eq('字の大きさ：はじめは14px', w('writeFontSize()'), 14);
+  w('writeStepFontSize(-1); writeStepFontSize(-1)');
+  eq('字の大きさ：小さく', w('writeFontSize()'), 12);
+  w('for (let k = 0; k < 20; k++) writeStepFontSize(1)');
+  eq('字の大きさ：いちばん大きいところで止まる', w('writeFontSize()'), 22);
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  check('書く欄：★論点名・年度・参照を1行に（印刷の並び）', /\.writeHl \{ display: block;/.test(css) && /\.writeYear, \.writeSrc \{ margin-left: 1em; \}/.test(css));
+  check('書く欄の右に履歴', /\.writeEditWrap \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 320px;/.test(css));
+  const coreSrc = read('js/core.js');
+  check('取り込みで履歴の名札を引き継ぐ', /ne\.hid = prev\.hid/.test(coreSrc));
+  check('一覧の編集・削除も履歴に残す', /writeHistBefore\(ent\)/.test(read('js/entry-edit.js')) && /writeHistRecord\(ent, 'del'\)/.test(read('js/entry-edit.js')));
 }
 
 // 新しいセッションが最初に読む文書を、軽いままに保つ（2026-12-02 ユーザーの指示。Hub と同じ決まり）

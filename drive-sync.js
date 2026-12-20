@@ -45,6 +45,9 @@
   // 条文の文そのものは持たず、番号と回数だけ。条文を開くたびに変わるので、
   // 2台の端末で両方変わっても確認ポップアップは出さず、自動で合わせる（mergeLawHistory）
   const LAW_HISTORY_KEY = 'ronshoLawHistoryV1';
+  // 「✍️ 書く」の論証の履歴（js/write-history.js、v35.4〜）。{ 論証の名札(hid): [版, …] }。
+  // 版は id で足し合わせる（2台で書いても両方の版が残る）ので、確認ポップアップは出さない（mergeWriteHistory）
+  const WRITE_HISTORY_KEY = 'ronshoWriteHistoryV1';
   // 編集競合でマージした論証タイトルの記録。バナー→重複チェックで確認する
   // ためのもので、他端末でも同じバナーが出るよう同期対象に含める
   const SYNC_CONFLICTS_KEY = 'ronshoSyncConflictsV1';
@@ -93,6 +96,7 @@
     examMarks: '🖍 過去問の資料のマーカー',
     examHlFix: '🎨 採点実感の色分けの手直し',
     lawHistory: '📜 開いた条文（回数・☆）',
+    writeHistory: '📜 「書く」の論証の履歴',
     orphanEntryArchive: '🔗 引き継がれなかった学習記録の内容',
     theme: '🌓 表示テーマ',
     petEnabled: '🐾 ペット表示設定',
@@ -189,6 +193,7 @@
     examMarks: read(EXAM_MARKS_KEY, {}),
     examHlFix: read(EXAM_HL_FIX_KEY, {}),
     lawHistory: read(LAW_HISTORY_KEY, {}),
+    writeHistory: read(WRITE_HISTORY_KEY, {}),
     theme: readRaw(THEME_KEY, ''),
     petEnabled: readRaw(PET_ENABLED_KEY, ''),
     petSpecies: readRaw(PET_SPECIES_KEY, ''),
@@ -279,6 +284,31 @@
     });
     return out;
   }
+  // 「✍️ 書く」の論証の履歴（v35.4〜）。{ hid: [{ id, at, op, t, i, y, s, b, c, sec, subj }, …] }
+  // 版は id ごとに足し合わせる。同じ id が両方にあれば at の新しい方（その日の版を書き足した方）。
+  // 並びは at→id の順、1つの論証につき新しい方から WRITE_HISTORY_MAX 個（どの順で何度合わせても同じ）
+  const WRITE_HISTORY_MAX = 50;
+  function mergeWriteHistory(a, b) {
+    a = isPlainObject(a) ? a : {};
+    b = isPlainObject(b) ? b : {};
+    const out = {};
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(hid => {
+      const byId = new Map();
+      [a[hid], b[hid]].forEach(list => {
+        (Array.isArray(list) ? list : []).forEach(v => {
+          if (!isPlainObject(v) || !v.id) return;
+          const cur = byId.get(v.id);
+          if (!cur) { byId.set(v.id, v); return; }
+          const ca = Number(cur.at) || 0, va = Number(v.at) || 0;
+          if (va !== ca) { if (va > ca) byId.set(v.id, v); return; }
+          if (canonicalJSON(v) > canonicalJSON(cur)) byId.set(v.id, v);
+        });
+      });
+      const list = [...byId.values()].sort((x, y) => ((Number(x.at) || 0) - (Number(y.at) || 0)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
+      if (list.length) out[hid] = list.slice(-WRITE_HISTORY_MAX);
+    });
+    return out;
+  }
   // 「📄 過去問ログ」（v34.2〜）。以前は「その他の項目」としてどちらか片方の端末の分を
   // まるごと採っていたため、2台の両方でログを付けると片方の分が消えていた。
   // ログは key（種別|科目|年度|回数|解答日）ごとに足し合わせる。
@@ -323,6 +353,7 @@
   // を受け取る（過去問ログは、同じデータの「削除の印」も見て消したログを除くため）
   const AUTO_MERGED_FIELDS = {
     lawHistory: mergeLawHistory,
+    writeHistory: mergeWriteHistory,
     pastExamLogs: mergePastExamLogs,
     pastExamDeleted: mergePastExamDeleted
   };
@@ -335,9 +366,11 @@
   // 自動で合わせる項目を、この端末に書き込む（同期フックは鳴らさない）
   function writeAutoMergedLocal(merged) {
     write(LAW_HISTORY_KEY, merged.lawHistory || {});
+    write(WRITE_HISTORY_KEY, isPlainObject(merged.writeHistory) ? merged.writeHistory : {});
     write(PASTEXAM_KEY, Array.isArray(merged.pastExamLogs) ? merged.pastExamLogs : []);
     write(PASTEXAM_DELETED_KEY, isPlainObject(merged.pastExamDeleted) ? merged.pastExamDeleted : {});
     if (typeof renderLawHistoryIfShown === 'function') { try { renderLawHistoryIfShown(); } catch (_) {} }
+    if (typeof renderWriteHistoryIfShown === 'function') { try { renderWriteHistoryIfShown(); } catch (_) {} }
     if (typeof renderPastLogs === 'function') { try { renderPastLogs(); } catch (_) {} }
     if (typeof renderPastMatrixTable === 'function') { try { renderPastMatrixTable(); } catch (_) {} }
   }
@@ -393,6 +426,7 @@
       write(EXAM_MARKS_KEY, data.examMarks && typeof data.examMarks === 'object' && !Array.isArray(data.examMarks) ? data.examMarks : {});
       write(EXAM_HL_FIX_KEY, isPlainObject(data.examHlFix) ? data.examHlFix : {});
       write(LAW_HISTORY_KEY, isPlainObject(data.lawHistory) ? data.lawHistory : {});
+      write(WRITE_HISTORY_KEY, isPlainObject(data.writeHistory) ? data.writeHistory : {});
       writeRaw(THEME_KEY, data.theme);
       writeRaw(PET_ENABLED_KEY, data.petEnabled);
       writeRaw(PET_SPECIES_KEY, data.petSpecies);
@@ -441,6 +475,7 @@
       if (typeof renderPastMatrixTable === 'function') renderPastMatrixTable();
       if (typeof renderExamDocsIfOpen === 'function') renderExamDocsIfOpen();
       if (typeof renderLawHistoryIfShown === 'function') renderLawHistoryIfShown();
+      if (typeof renderWriteHistoryIfShown === 'function') renderWriteHistoryIfShown();
       if (typeof renderSpeechDictList === 'function') renderSpeechDictList();
       if (typeof renderOrphanedStudyLog === 'function') renderOrphanedStudyLog();
       if (typeof renderPrecedentPage === 'function') renderPrecedentPage();
@@ -1316,7 +1351,7 @@
   // 同期ロジックの自動テスト(tools/sync-test)から直接検証するための公開。アプリの動作には影響しない
   window.__ronshoSyncTest = {
     pushToCloud, pullFromCloud, snapshot, applyRemoteData, adoptRemoteWholesale,
-    hasUnsyncedLocalChanges, computeSyncDiff, canonicalJSON, mergeLawHistory, mergePastExamLogs, mergePastExamDeleted,
+    hasUnsyncedLocalChanges, computeSyncDiff, canonicalJSON, mergeLawHistory, mergeWriteHistory, mergePastExamLogs, mergePastExamDeleted,
     showSyncConflictModal, hideSyncConflictModal, buildManualMergeSnapshot,
     isActivelyStudying, autoResolveConflictFavoringActiveStudy,
     getRevision: () => revision,

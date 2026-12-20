@@ -2487,25 +2487,63 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .writeViewSwitch button.active { outline: 2px solid var(--text-secondary2); }
 .writeWrap { margin-top: 8px; }
 .writeWrap:not(.writeShowPreview) .writePreviewPane { display: none; }
-.writeWrap.writeShowPreview .writeEditor { display: none; }
+.writeWrap.writeShowPreview .writeEditWrap { display: none; }
+/* v35.4：左に書く欄（印刷の並び）・右に履歴。狭い画面では履歴を上に（高さを抑えて） */
+.writeEditWrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
 .writeEditor {
   background: #fff; color: #000; border-radius: 6px; padding: 18px clamp(10px, 2.5vw, 28px); box-shadow: 0 1px 0 #0001, 0 4px 14px #0002;
-  font: 700 16px/1.8 "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
+  font: 700 14px/1.8 "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
 }
+.writeFontGroup button { min-width: 40px; min-height: 36px; font-size: 14px; }
+.writeFontSize { font-size: 12px; min-width: 3.2em; text-align: center; color: var(--text-secondary); }
+.writeHistory {
+  position: sticky; top: calc(var(--write-tools-h, 56px) + 8px); max-height: calc(100vh - var(--write-tools-h, 56px) - 20px); overflow: auto; -webkit-overflow-scrolling: touch;
+  background: var(--card-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5;
+}
+@media (max-width: 899px) {
+  .writeEditWrap { grid-template-columns: minmax(0, 1fr); }
+  .writeHistory { order: -1; position: static; max-height: 38vh; }
+}
+.whSec + .whSec { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); }
+.whHead { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+.whNote { color: var(--text-secondary); font-size: 12px; margin: 4px 0; }
+.whSelTitle { font-weight: 700; color: #2e6f8e; }
+.whMeta { color: var(--text-secondary); font-size: 12px; margin: 2px 0 8px; }
+.whItem { border-left: 3px solid #cbd6dd; padding: 4px 8px; margin: 0 0 8px; }
+.whItem.whCur { border-color: #2e6f8e; background: var(--tint-1); }
+.whItem.whDel { border-color: #c96; }
+.whWhen { font-weight: 700; font-variant-numeric: tabular-nums; }
+.whTag { font-size: 11px; font-weight: 400; background: #2e6f8e; color: #fff; border-radius: 8px; padding: 0 6px; }
+.whWhat { color: var(--text-secondary2); }
+.whDiff { font-family: "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif; margin: 3px 0; word-break: break-all; }
+.whDiff del { background: #ffd6d6; color: #900; }
+.whDiff ins { background: #d6f5d6; color: #063; text-decoration: none; }
+.whBody { background: #fff; color: #000; border-radius: 4px; padding: 6px 8px; margin: 4px 0; font: 700 12px/1.7 "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif; }
+.whBodyTitle { margin-bottom: 4px; }
+.whLine { text-indent: 1em; }
+.whBtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.whBtns button { font-size: 12px; min-height: 30px; padding: 2px 8px; }
+.whRow { display: flex; gap: 6px; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; font-weight: 400; padding: 6px 2px; font-size: 13px; color: var(--text); cursor: pointer; min-height: 34px; align-items: baseline; }
+.whRow:hover, .whRowSel { background: var(--tint-1); }
+.whRowAt { color: var(--text-secondary); font-variant-numeric: tabular-nums; flex: none; }
+.whMark { flex: none; }
+.whRowTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .writeSubjHead, .writeCat, .writeSec { margin: 18px 0 10px; }
 .writeSubjHead { margin-top: 0; }
 .writeSecNone { color: #8a959c; font-weight: 400; font-size: 14px; }
 .writeCatName, .writeSecName { padding: 0 2px; }
 .writeCatName:empty, .writeSecName:empty { display: inline-block; min-width: 3em; }
-.writeBlk { margin: 0 0 1.4em; padding: 6px 8px; border-radius: 4px; }
+.writeBlk { margin: 0 0 1em; padding: 4px 8px; border-radius: 4px; }
 .writeBlk:focus-within { background: #f3f8fb; box-shadow: inset 3px 0 0 #2e6f8e; }
 .writeBlk.writeFlash { background: #fff1a8; }
-.writeHl { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
-.writeStar { border: 0; background: transparent; min-height: 32px; padding: 0 2px; font: inherit; cursor: pointer; }
-.writeTitle { flex: 1 1 14em; }
-.writeYear, .writeSrc { font-size: 15px; min-width: 3em; }
+/* v35.4：印刷と同じ並び（★論点名　年度　参照 を1行に・本文は1字下げ）。空の年度・参照の欄は、その論証を書いているときだけ出す */
+.writeHl { display: block; margin-bottom: .5em; }
+.writeStar { border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; color: inherit; }
+.writeYear, .writeSrc { margin-left: 1em; }
+.writeYear:empty, .writeSrc:empty { display: inline-block; min-width: 3em; }
+.writeBlk:not(:focus-within) .writeYear:empty, .writeBlk:not(:focus-within) .writeSrc:empty { display: none; }
 .writeSrc { color: #f92269; }
-.writeBody { text-indent: 1em; margin-top: 2px; }
+.writeBody { text-indent: 1em; }
 .writeEditor [contenteditable] { outline: none; border-radius: 2px; -webkit-user-select: text; user-select: text; }
 .writeEditor [contenteditable]:focus { background: #fff; box-shadow: 0 0 0 2px #2e6f8e55; }
 .writeEditor [contenteditable]:empty::before { content: attr(data-ph); color: #9aa5ad; font-weight: 400; }

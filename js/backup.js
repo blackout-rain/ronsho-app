@@ -254,6 +254,8 @@ function restoreFromBackupPayload(data) {
   if (Array.isArray(data.hyakusenToc)) localStorage.setItem('ronshoHyakusenTocV1', JSON.stringify(data.hyakusenToc));
   // 開いた条文の回数・お気に入り（v34.1〜）。古いバックアップには無いので、そのときは今の記録を残す
   if (data.lawHistory && typeof data.lawHistory === 'object' && !Array.isArray(data.lawHistory)) localStorage.setItem('ronshoLawHistoryV1', JSON.stringify(data.lawHistory));
+  // 「✍️ 書く」の論証の履歴（v35.4〜）。古いバックアップには無いので、そのときは今の履歴を残す
+  if (data.writeHistory && typeof data.writeHistory === 'object' && !Array.isArray(data.writeHistory)) localStorage.setItem('ronshoWriteHistoryV1', JSON.stringify(data.writeHistory));
   // 過去問の資料のマーカー（v34.0〜）。古いバックアップには無いので、そのときは今のマーカーを残す
   if (data.examMarks && typeof data.examMarks === 'object' && !Array.isArray(data.examMarks)) localStorage.setItem('ronshoExamMarksV1', JSON.stringify(data.examMarks));
   // 採点実感の色分けの手直し（v34.7〜）。古いバックアップには無いので、そのときは今の手直しを残す

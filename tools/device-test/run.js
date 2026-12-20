@@ -196,12 +196,17 @@ async function testDevice(dev) {
       check(/color:#ff00ff;background-color:#ffff00;"><b>無過失<\/b>/.test(nh), '「書く」：選んだ字に文字の色・背景の色が付いて保存される', nh);
       const overflowW = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       check(overflowW <= 1, '「書く」：画面が横にはみ出さない', `${overflowW}px はみ出し`);
-      // v35.1：見本は押したときだけ。書く欄は全幅
+      // v35.1：見本は押したときだけ。v35.4：広い画面は書く欄の右に履歴、狭い画面（900px未満）は書く欄が全幅で履歴はその上
       const before = await page.evaluate(() => {
         const ed = document.getElementById('writeEditor'), pane = document.getElementById('writePreviewPane'), wrap = document.getElementById('writeWrap');
-        return { paneShown: pane.offsetParent !== null, edW: ed.getBoundingClientRect().width, wrapW: wrap.getBoundingClientRect().width };
+        const hi = document.getElementById('writeHistory');
+        const e = ed.getBoundingClientRect(), h = hi.getBoundingClientRect();
+        return { paneShown: pane.offsetParent !== null, edW: e.width, wrapW: wrap.getBoundingClientRect().width, histW: h.width, side: h.left >= e.right, above: h.bottom <= e.top + 1, narrow: innerWidth < 900,
+          histText: hi.innerText.slice(0, 80) };
       });
-      check(!before.paneShown && before.edW >= before.wrapW - 1, '「書く」：はじめは印刷の見本を出さず、書く欄が全幅', JSON.stringify(before));
+      const layoutOk = before.narrow ? (before.edW >= before.wrapW - 1 && before.above) : (before.side && before.edW + before.histW >= before.wrapW - 20);
+      check(!before.paneShown && layoutOk, '「書く」：はじめは印刷の見本を出さず、書く欄と履歴の欄が並ぶ（狭い画面は履歴が上）', JSON.stringify(before));
+      check(/端末テストの論証/.test(before.histText), '「書く」：右の欄に、書いた論証の履歴が出る', before.histText);
       const sw = page.locator('#writeViewSwitch button[data-view="preview"]');
       await tap(sw);
       await page.waitForTimeout(900);

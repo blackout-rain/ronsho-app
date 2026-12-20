@@ -253,10 +253,12 @@ function writeUniqueName(base, used) {
 }
 function writeNewEntry(subject, category, section) {
   const now = new Date().toISOString();
-  return {
+  const ent = {
     title: writeUniqueTitle(WRITE_NEW_TITLE), body: '', bodyHtml: '', year: '', yearLine: '', source: '',
     category: category || '', section: section || '', subject: subject, importance: 1, createdAt: now, editedAt: now
   };
+  writeHistRecord(ent, 'new');
+  return ent;
 }
 // 論証 ref のすぐ下に足す
 function writeInsertAfter(ref, ent) {
@@ -531,6 +533,7 @@ function renderWritePage() {
   renderWriteNotice();
   renderWriteEditor(groups);
   writeSchedulePreview(0);
+  if (typeof renderWriteHistory === 'function') renderWriteHistory();
 }
 function renderWriteNotice() {
   const el = document.getElementById('writeNotice');
@@ -599,7 +602,7 @@ function writeFocusName(selector) {
 function writeSaveAfterChange(rerender) {
   writeChanged = true;
   saveEntries();
-  if (rerender) renderWritePage(); else writeSchedulePreview();
+  if (rerender) renderWritePage(); else { writeSchedulePreview(); writeHistScheduleRender(); }
 }
 
 // 本文：打つたびに保存（少し待ってから）
@@ -610,9 +613,11 @@ function writeCommitBody(el) {
   if (!ent) return;
   const html = writeCleanBodyElement(el);
   if (html === (ent.bodyHtml || '')) return;
-  ent.bodyHtml = html;
-  ent.body = bodyHtmlToPlainText(html);
-  ent.editedAt = new Date().toISOString();
+  writeHistEdit(ent, () => {
+    ent.bodyHtml = html;
+    ent.body = bodyHtmlToPlainText(html);
+    ent.editedAt = new Date().toISOString();
+  });
   writeSaveAfterChange(false);
 }
 function writeFlushBodies() {
@@ -634,8 +639,10 @@ function writeCommitField(el) {
     }
     const oldTitle = ent.title;
     moveStudyLogToNewTitle(oldTitle, text);
-    ent.title = text;
-    ent.editedAt = new Date().toISOString();
+    writeHistEdit(ent, () => {
+      ent.title = text;
+      ent.editedAt = new Date().toISOString();
+    });
     blk.dataset.title = text;
     saveStudyLog();
     writeSaveAfterChange(false);
@@ -644,9 +651,11 @@ function writeCommitField(el) {
   if (f === 'year') {
     const line = text.replace(/ /g, '\u3000');
     if (line !== writeEntryYearLine(ent)) {
-      ent.yearLine = line;
-      ent.year = writeYearStrFromLine(line);
-      ent.editedAt = new Date().toISOString();
+      writeHistEdit(ent, () => {
+        ent.yearLine = line;
+        ent.year = writeYearStrFromLine(line);
+        ent.editedAt = new Date().toISOString();
+      });
       writeSaveAfterChange(false);
     }
     el.innerHTML = writeYearHtml(writeEntryYearLine(ent));
@@ -654,8 +663,10 @@ function writeCommitField(el) {
   }
   if (f === 'source') {
     if (text !== (ent.source || '')) {
-      ent.source = text;
-      ent.editedAt = new Date().toISOString();
+      writeHistEdit(ent, () => {
+        ent.source = text;
+        ent.editedAt = new Date().toISOString();
+      });
       writeSaveAfterChange(false);
     }
     el.textContent = ent.source || '';
@@ -781,8 +792,10 @@ function writeHandleAction(btn) {
   const blk = btn.closest('.writeBlk');
   const ent = blk ? writeFindByTitle(blk.dataset.title) : null;
   if (a === 'star' && ent) {
-    ent.importance = (Math.max(1, Number(ent.importance) || 1) % 3) + 1;
-    ent.editedAt = new Date().toISOString();
+    writeHistEdit(ent, () => {
+      ent.importance = (Math.max(1, Number(ent.importance) || 1) % 3) + 1;
+      ent.editedAt = new Date().toISOString();
+    });
     btn.innerHTML = writeStarsHtml(ent.importance);
     writeSaveAfterChange(false);
     return;
@@ -958,7 +971,9 @@ function writeInitEvents() {
   });
   document.getElementById('writeUndoBtn').addEventListener('click', () => {
     writeFlushBodies();
+    const beforeList = writeSubjectEntries(writeSubject).map(e => JSON.parse(JSON.stringify(e)));
     if (!writePopUndo()) return;
+    writeHistAfterUndo(beforeList, writeSubject);
     writeSaveAfterChange(true);
     status.textContent = '1つ前に戻しました。';
   });
