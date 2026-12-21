@@ -33,3 +33,22 @@ if (typeof renderGamificationPanel === 'function') renderGamificationPanel();
 if (typeof renderBadgesSection === 'function') renderBadgesSection();
 if (typeof renderSummarySection === 'function') renderSummarySection();
 if (typeof renderQuoteCard === 'function') renderQuoteCard();
+
+// v35.5：タブの帯は画面の上に貼り付く（style.css の .tabs）。その高さを --tabs-h にして、ほかの上に貼り付く部分をその下に止める。
+// 貼り付いている間は帯の下に影を付ける。
+(function stickTabs() {
+  const tabs = document.querySelector('.tabs');
+  if (!tabs || !tabs.getBoundingClientRect || typeof window.addEventListener !== 'function') return;
+  const root = document.documentElement;
+  const fit = () => { if (tabs.offsetHeight) root.style.setProperty('--tabs-h', tabs.offsetHeight + 'px'); };
+  let queued = false;
+  const shade = () => {
+    queued = false;
+    tabs.classList.toggle('tabsStuck', (window.scrollY || 0) > 0 && tabs.getBoundingClientRect().top <= 1);
+  };
+  fit();
+  shade();
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(tabs);
+  else window.addEventListener('resize', fit);
+  window.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(shade); } }, { passive: true });
+})();

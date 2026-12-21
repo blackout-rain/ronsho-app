@@ -1193,6 +1193,15 @@ button:focus-visible {
 }
 input[type=file] { display:none; }
 .tabs { margin-bottom: 20px; }
+/* v35.5：タブの帯は画面の上に貼り付ける（下にスクロールしても見える）。帯の高さは --tabs-h（js/init.js が測る）で、
+   ほかの上に貼り付く部分（書くの道具の帯・解答中のタイマーなど）はその下に止める。body の余白（40px）まで地の色で埋める */
+.tabs {
+  position: sticky; top: 0; z-index: 30; background: var(--bg);
+  margin: 0 -40px 20px; padding: max(6px, env(safe-area-inset-top, 0px)) 40px 0;
+}
+.tabs.tabsStuck { box-shadow: 0 4px 10px rgba(0, 40, 100, 0.12); }
+html { scroll-padding-top: calc(var(--tabs-h, 0px) + 8px); }
+@media print { .tabs { position: static; box-shadow: none; } }
 .tabBtn {
   padding: 7px 14px;
   margin-right: 5px;
@@ -1804,7 +1813,7 @@ table.pastMatrixTable th, table.pastMatrixTable td {
 /* 判例の本文欄（論証と同じく太字・色付けできる編集欄） */
 .precedentRich { max-height: 360px; }
 .precedentRich:empty::before { content: attr(data-placeholder); color: var(--text-secondary); pointer-events: none; }
-.precedentRichToolbar { flex: 1 1 100%; position: sticky; top: 0; z-index: 2; background: var(--tint-6); padding: 4px 0; }
+.precedentRichToolbar { flex: 1 1 100%; position: sticky; top: var(--tabs-h, 0px); z-index: 2; background: var(--tint-6); padding: 4px 0; }
 .precedentFormSectionTitle { flex: 1 1 100%; font-size: 13px; font-weight: bold; color: var(--text-primary, inherit); border-bottom: 1px solid var(--border-strong); padding-bottom: 3px; margin-top: 4px; }
 .precedentViewTabs { display: flex; gap: 6px; justify-content: center; margin: 8px 0; }
 .precedentViewTab { font-size: 13px; padding: 5px 14px; border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer; background: var(--card-bg); }
@@ -2245,8 +2254,8 @@ html { scrollbar-gutter: stable; }
 .examDocPracticeHint { font-size: 11.5px; color: var(--text-secondary); }
 .examDocPracticeRun, .examDocPracticeOther {
   position: sticky; z-index: 4; background: var(--card-bg); border: 2px solid #b4570f; border-radius: 10px; padding: 8px 12px;
-  /* 画面の上端・iPadの時計の帯に重ならないよう、少し下げて止める（v34.6） */
-  top: calc(16px + env(safe-area-inset-top, 0px));
+  /* 上に貼り付くタブの帯（v35.5〜。iPadの時計の帯の分も含む）の少し下に止める */
+  top: calc(var(--tabs-h, 0px) + 8px);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 }
 .examDocPracticeLabel { font-weight: 800; color: #b4570f; }
@@ -2467,7 +2476,7 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .writeControls { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; font-size: 14px; }
 .writeControls select { font-size: 16px; min-height: 40px; }
 .writeTools {
-  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; position: sticky; top: 0; z-index: 20;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; position: sticky; top: var(--tabs-h, 0px); z-index: 20;
   background: var(--bg); padding: 6px 0; border-bottom: 1px solid var(--border);
 }
 .writeTools > button { min-height: 40px; font-size: 14px; }
@@ -2489,7 +2498,18 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .writeWrap:not(.writeShowPreview) .writePreviewPane { display: none; }
 .writeWrap.writeShowPreview .writeEditWrap { display: none; }
 /* v35.4：左に書く欄（印刷の並び）・右に履歴。狭い画面では履歴を上に（高さを抑えて） */
-.writeEditWrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
+/* v35.5：本文と履歴の間のつまみ（左右になぞって履歴の幅を変える。端末ごと --write-hist-w、はじめ320px。書く欄は320px より狭くしない） */
+.writeEditWrap { display: grid; grid-template-columns: minmax(0, 1fr) 16px clamp(200px, var(--write-hist-w, 320px), calc(100% - 336px)); gap: 0; align-items: start; }
+.writeSplit { align-self: stretch; position: relative; cursor: col-resize; touch-action: none; -webkit-user-select: none; user-select: none; outline: none; }
+.writeSplit::before { content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px; background: var(--border); border-radius: 1px; }
+.writeSplit::after { content: ""; position: absolute; top: 0; bottom: 0; left: -8px; right: -8px; } /* 指で押しやすいよう、押せる幅を広げる */
+.writeSplitGrip {
+  position: sticky; top: calc(var(--tabs-h, 0px) + var(--write-tools-h, 56px) + 30vh); display: block; margin-left: 3px; width: 10px; height: 56px;
+  border-radius: 5px; background: var(--border-strong); z-index: 1;
+}
+.writeSplit:hover::before, .writeSplit:focus-visible::before, body.writeResizing .writeSplit::before { background: #2e6f8e; }
+.writeSplit:hover .writeSplitGrip, .writeSplit:focus-visible .writeSplitGrip, body.writeResizing .writeSplitGrip { background: #2e6f8e; }
+body.writeResizing, body.writeResizing * { cursor: col-resize !important; -webkit-user-select: none !important; user-select: none !important; }
 .writeEditor {
   background: #fff; color: #000; border-radius: 6px; padding: 18px clamp(10px, 2.5vw, 28px); box-shadow: 0 1px 0 #0001, 0 4px 14px #0002;
   font: 700 14px/1.8 "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
@@ -2497,12 +2517,13 @@ mark.examMark.examMarkFocus { outline: 2px solid #0057e7; outline-offset: 1px; }
 .writeFontGroup button { min-width: 40px; min-height: 36px; font-size: 14px; }
 .writeFontSize { font-size: 12px; min-width: 3.2em; text-align: center; color: var(--text-secondary); }
 .writeHistory {
-  position: sticky; top: calc(var(--write-tools-h, 56px) + 8px); max-height: calc(100vh - var(--write-tools-h, 56px) - 20px); overflow: auto; -webkit-overflow-scrolling: touch;
+  position: sticky; top: calc(var(--tabs-h, 0px) + var(--write-tools-h, 56px) + 8px); max-height: calc(100vh - var(--tabs-h, 0px) - var(--write-tools-h, 56px) - 20px); overflow: auto; -webkit-overflow-scrolling: touch;
   background: var(--card-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5;
 }
 @media (max-width: 899px) {
-  .writeEditWrap { grid-template-columns: minmax(0, 1fr); }
+  .writeEditWrap { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .writeHistory { order: -1; position: static; max-height: 38vh; }
+  .writeSplit { display: none; }
 }
 .whSec + .whSec { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); }
 .whHead { font-weight: 700; font-size: 14px; margin-bottom: 6px; }

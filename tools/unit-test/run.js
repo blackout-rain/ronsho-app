@@ -409,6 +409,7 @@ console.log('\n■ localStorageキーの同期登録漏れ');
     ronshoExamDocsDB: '過去問の資料（問題・出題趣旨・採点実感）の控えの保存先（IndexedDBの名前。約4MBあり、各端末で取り直せる）',
     ronshoExamPracticeV1: '「時間を計って解く」の解答中の状態（その端末で解いている最中だけのもの）',
     ronshoWriteFontSizeV1: '「✍️ 書く」の字の大きさ（画面の広さ・見やすさは端末ごとに違う。ユーザーの選択：端末ごと）',
+    ronshoWriteHistWidthV1: '「✍️ 書く」の本文と履歴の欄の幅（画面の広さは端末ごとに違う。字の大きさと同じく端末ごと）',
     ronshoExamDocsViewV1: '過去問の資料の並べ方・色分け・マーカーの色と「文をタップで引く」の表示の好み（3列表示は画面の広さで選ぶもの。引いたマーカーそのものは ronshoExamMarksV1 で同期する）'
   };
   const syncCode = read('drive-sync.js');
@@ -2253,9 +2254,24 @@ console.log('\n■ 「✍️ 書く」：論証の履歴・字の大きさ（v35
   eq('字の大きさ：小さく', w('writeFontSize()'), 12);
   w('for (let k = 0; k < 20; k++) writeStepFontSize(1)');
   eq('字の大きさ：いちばん大きいところで止まる', w('writeFontSize()'), 22);
+  // 本文と履歴の幅（端末ごと。v35.5）
+  eq('履歴の幅：はじめは320px', w('writeHistWidth()'), 320);
+  eq('履歴の幅：なぞった幅を保存する', w('writeSetHistWidth(455.4, 1200); writeHistWidth()'), 455);
+  eq('履歴の幅：書く欄を320pxより狭くしない', w('writeHistWidthClamp(2000, 1000)'), 1000 - 320 - 16);
+  eq('履歴の幅：200pxより狭くしない', w('writeHistWidthClamp(50, 1200)'), 200);
+  eq('履歴の幅：狭い画面でも200pxは残す', w('writeHistWidthClamp(400, 300)'), 200);
+  eq('履歴の幅：おかしな値ははじめの幅', w('writeHistWidthClamp(NaN, 1200)'), 320);
+  eq('履歴の幅：保存がおかしな値なら、はじめの幅', w('localStorage.setItem("ronshoWriteHistWidthV1", "abc"); writeHistWidth()'), 320);
+  eq('履歴の幅：元の幅に戻す', w('writeSetHistWidth(500, 1200); writeResetHistWidth(); [writeHistWidth(), localStorage.getItem("ronshoWriteHistWidthV1")]'), [320, null]);
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   check('書く欄：★論点名・年度・参照を1行に（印刷の並び）', /\.writeHl \{ display: block;/.test(css) && /\.writeYear, \.writeSrc \{ margin-left: 1em; \}/.test(css));
-  check('書く欄の右に履歴', /\.writeEditWrap \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 320px;/.test(css));
+  // v35.5：本文・幅を変えるつまみ・履歴（はじめ320px）の3列に変えた
+  check('書く欄の右に履歴（間に幅を変えるつまみ）', /\.writeEditWrap \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 16px clamp\(200px, var\(--write-hist-w, 320px\), calc\(100% - 336px\)\);/.test(css)
+    && /id="writeSplit"/.test(read('index.html')));
+  // v35.5：タブの帯は上に貼り付き、ほかの貼り付く部分はその下（--tabs-h）に止める
+  check('タブの帯を画面の上に貼り付ける', /\.tabs \{\n  position: sticky; top: 0;/.test(css) && /--tabs-h/.test(read(path.join('js', 'init.js'))));
+  check('ほかの上に貼り付く部分はタブの帯の下に止める', /\.writeTools \{[^}]*top: var\(--tabs-h, 0px\)/.test(css) && /precedentRichToolbar \{[^}]*top: var\(--tabs-h, 0px\)/.test(css)
+    && /\.examDocPracticeRun, \.examDocPracticeOther \{[^}]*top: calc\(var\(--tabs-h, 0px\) \+ 8px\)/.test(css) && /\.writeHistory \{[^}]*top: calc\(var\(--tabs-h, 0px\)/.test(css));
   const coreSrc = read('js/core.js');
   check('取り込みで履歴の名札を引き継ぐ', /ne\.hid = prev\.hid/.test(coreSrc));
   check('一覧の編集・削除も履歴に残す', /writeHistBefore\(ent\)/.test(read('js/entry-edit.js')) && /writeHistRecord\(ent, 'del'\)/.test(read('js/entry-edit.js')));
