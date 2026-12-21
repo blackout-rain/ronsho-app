@@ -412,6 +412,85 @@ function writeStepFontSize(dir) {
   writeApplyFontSize();
 }
 
+// ---- 本文と履歴の幅（端末ごと。v35.5〜） ----
+// 履歴の欄の幅（px）を、間のつまみを左右になぞって変える。書く欄は WRITE_EDITOR_MIN_W より狭くしない（CSS の clamp も同じ）
+const WRITE_HIST_W_KEY = 'ronshoWriteHistWidthV1';
+const WRITE_HIST_W_DEFAULT = 320;
+const WRITE_HIST_W_MIN = 200;
+const WRITE_EDITOR_MIN_W = 320;
+const WRITE_SPLIT_W = 16;
+function writeHistWidthClamp(w, wrapW) {
+  const n = Number(w);
+  const max = wrapW > 0 ? Math.max(WRITE_HIST_W_MIN, Math.floor(wrapW - WRITE_EDITOR_MIN_W - WRITE_SPLIT_W)) : Infinity;
+  if (!isFinite(n)) return Math.min(WRITE_HIST_W_DEFAULT, max);
+  return Math.max(WRITE_HIST_W_MIN, Math.min(max, Math.round(n)));
+}
+function writeHistWidth() {
+  const v = localStorage.getItem(WRITE_HIST_W_KEY);
+  const n = Number(v);
+  return v != null && v !== '' && isFinite(n) && n >= WRITE_HIST_W_MIN ? Math.round(n) : WRITE_HIST_W_DEFAULT;
+}
+function writeApplyHistWidth(w) {
+  const pane = document.getElementById('writeHistory');
+  const wrap = pane && pane.parentElement;
+  if (wrap && wrap.style) wrap.style.setProperty('--write-hist-w', (w == null ? writeHistWidth() : w) + 'px');
+}
+function writeSetHistWidth(w, wrapW) {
+  const n = writeHistWidthClamp(w, wrapW);
+  try { localStorage.setItem(WRITE_HIST_W_KEY, String(n)); } catch (e) {}
+  writeApplyHistWidth(n);
+  return n;
+}
+function writeResetHistWidth() {
+  try { localStorage.removeItem(WRITE_HIST_W_KEY); } catch (e) {}
+  writeApplyHistWidth(WRITE_HIST_W_DEFAULT);
+}
+function writeSplitInitEvents() {
+  const split = document.getElementById('writeSplit');
+  const pane = document.getElementById('writeHistory');
+  const wrap = pane && pane.parentElement;
+  if (!split || !pane || !wrap || !split.addEventListener) return;
+  writeApplyHistWidth();
+  const wrapW = () => wrap.getBoundingClientRect().width;
+  let drag = null, lastTap = 0;
+  split.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault();   // 書く欄のフォーカス・選んだ所を外さない
+    drag = { id: e.pointerId, x: e.clientX, w: pane.getBoundingClientRect().width, cur: null };
+    try { split.setPointerCapture(e.pointerId); } catch (err) {}
+    document.body.classList.add('writeResizing');
+  });
+  split.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (drag.cur == null && Math.abs(dx) < 4) return;   // 押しただけ（2回押すと元の幅）と分ける
+    drag.cur = writeHistWidthClamp(drag.w - dx, wrapW());
+    writeApplyHistWidth(drag.cur);
+  });
+  const end = e => {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const d = drag;
+    drag = null;
+    document.body.classList.remove('writeResizing');
+    if (d.cur != null) { writeSetHistWidth(d.cur, wrapW()); lastTap = 0; return; }
+    if (e && e.type !== 'pointerup') return;
+    const now = Date.now();
+    if (now - lastTap < 400) { writeResetHistWidth(); lastTap = 0; } else lastTap = now;
+  };
+  split.addEventListener('pointerup', end);
+  split.addEventListener('pointercancel', end);
+  split.addEventListener('lostpointercapture', end);
+  // キーボード：← で履歴を広く・→ で狭く・Home で元の幅
+  split.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 60 : 20;
+    if (e.key === 'ArrowLeft') writeSetHistWidth(pane.getBoundingClientRect().width + step, wrapW());
+    else if (e.key === 'ArrowRight') writeSetHistWidth(pane.getBoundingClientRect().width - step, wrapW());
+    else if (e.key === 'Home') writeResetHistWidth();
+    else return;
+    e.preventDefault();
+  });
+}
+
 function writeHistInitEvents() {
   const pane = document.getElementById('writeHistory');
   if (!pane || pane.dataset.ready) return;
@@ -427,6 +506,7 @@ function writeHistInitEvents() {
   if (minus) minus.addEventListener('click', () => writeStepFontSize(-1));
   if (plus) plus.addEventListener('click', () => writeStepFontSize(1));
   writeApplyFontSize();
+  writeSplitInitEvents();
   // 右の欄は、上に貼り付く道具の帯（狭い画面では2段になる）のすぐ下に止める
   const tools = document.getElementById('writeTools');
   const page = document.getElementById('writePage');

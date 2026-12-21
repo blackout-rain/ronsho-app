@@ -207,6 +207,56 @@ async function testDevice(dev) {
       const layoutOk = before.narrow ? (before.edW >= before.wrapW - 1 && before.above) : (before.side && before.edW + before.histW >= before.wrapW - 20);
       check(!before.paneShown && layoutOk, '「書く」：はじめは印刷の見本を出さず、書く欄と履歴の欄が並ぶ（狭い画面は履歴が上）', JSON.stringify(before));
       check(/端末テストの論証/.test(before.histText), '「書く」：右の欄に、書いた論証の履歴が出る', before.histText);
+      // v35.5：下にスクロールしてもタブの帯が上に見え、書くの道具の帯・履歴はその下に止まる
+      const stick = await page.evaluate(async () => {
+        const spacer = document.createElement('div');
+        spacer.style.height = '3000px';
+        document.getElementById('writeWrap').appendChild(spacer);
+        window.scrollTo(0, 1500);
+        await new Promise((r) => setTimeout(r, 300));
+        const t = document.querySelector('.tabs').getBoundingClientRect();
+        const btn = document.querySelector('.tabBtn[data-page="calendarPage"]').getBoundingClientRect();
+        const hit = document.elementFromPoint(btn.left + btn.width / 2, btn.top + btn.height / 2);
+        const tools = document.getElementById('writeTools').getBoundingClientRect();
+        const r = { tabsTop: t.top, tabsH: t.height, hitTab: !!(hit && hit.closest && hit.closest('.tabBtn[data-page="calendarPage"]')), toolsTop: tools.top,
+          stuck: document.querySelector('.tabs').classList.contains('tabsStuck') };
+        window.scrollTo(0, 0);
+        spacer.remove();
+        return r;
+      });
+      check(Math.abs(stick.tabsTop) <= 1 && stick.hitTab && stick.stuck, 'タブの帯：下にスクロールしても上に見えて押せる', JSON.stringify(stick));
+      check(Math.abs(stick.toolsTop - stick.tabsH) <= 2, '「書く」：道具の帯はタブの帯のすぐ下に止まる', JSON.stringify(stick));
+      // v35.5：本文と履歴の間のつまみを左になぞると履歴が広がり、開き直しても残る（狭い画面ではつまみを出さない）
+      if (!before.narrow) {
+        const box = await page.locator('#writeSplit .writeSplitGrip').boundingBox();
+        const w0 = await page.evaluate(() => document.getElementById('writeHistory').getBoundingClientRect().width);
+        const x = box.x + box.width / 2, y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x - 60, y, { steps: 4 });
+        await page.mouse.move(x - 120, y, { steps: 4 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+        const w1 = await page.evaluate(() => ({ w: document.getElementById('writeHistory').getBoundingClientRect().width, saved: localStorage.getItem('ronshoWriteHistWidthV1'),
+          ed: document.getElementById('writeEditor').getBoundingClientRect().width, focus: document.activeElement && document.activeElement.id }));
+        check(Math.abs(w1.w - (w0 + 120)) <= 3 && Number(w1.saved) === Math.round(w1.w), '「書く」：つまみを左になぞると履歴の欄が広がり、幅を覚える', JSON.stringify({ w0, ...w1 }));
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForTimeout(500);
+        await tap(page.locator('.tabBtn[data-page="writePage"]'));
+        await page.waitForTimeout(300);
+        const w2 = await page.evaluate(() => document.getElementById('writeHistory').getBoundingClientRect().width);
+        check(Math.abs(w2 - w1.w) <= 2, '「書く」：開き直しても履歴の幅が残る', `${w1.w} → ${w2}`);
+        await page.screenshot({ path: path.join(dir, '51_書く_幅を変えた.png') });
+        const b2 = await page.locator('#writeSplit .writeSplitGrip').boundingBox();
+        await page.mouse.click(b2.x + b2.width / 2, b2.y + b2.height / 2, { clickCount: 1 });
+        await page.mouse.click(b2.x + b2.width / 2, b2.y + b2.height / 2, { clickCount: 2 });
+        await page.waitForTimeout(200);
+        const w3 = await page.evaluate(() => ({ w: document.getElementById('writeHistory').getBoundingClientRect().width, saved: localStorage.getItem('ronshoWriteHistWidthV1') }));
+        check(Math.abs(w3.w - 320) <= 2 && w3.saved === null, '「書く」：つまみを2回押すと元の幅に戻る', JSON.stringify(w3));
+      } else {
+        const shown = await page.evaluate(() => document.getElementById('writeSplit').offsetParent !== null);
+        check(!shown, '「書く」：狭い画面では幅を変えるつまみを出さない');
+      }
       const sw = page.locator('#writeViewSwitch button[data-view="preview"]');
       await tap(sw);
       await page.waitForTimeout(900);

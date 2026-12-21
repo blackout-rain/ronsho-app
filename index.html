@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>論証集アプリ v35.4（「書く」を印刷の並びに・右に論証の履歴・字の大きさを変えられる）</title>
+<title>論証集アプリ v35.5（タブを画面の上に固定・「書く」の本文と履歴の幅を変えられる）</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0057e7">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,7 +25,7 @@ try {
 <script src="vendor/jszip/jszip.min.js"></script><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.4</span></h1>
+<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.5</span></h1>
 <div id="status"></div>
 <div id="syncConflictBanner" class="syncConflictBanner"></div>
 <div id="backupReminderBanner" class="backupReminderBanner"></div>
@@ -104,6 +104,7 @@ try {
 <div id="writeWrap" class="writeWrap">
 <div class="writeEditWrap">
 <div id="writeEditor" class="writeEditor"></div>
+<div id="writeSplit" class="writeSplit" role="separator" aria-orientation="vertical" aria-label="本文と履歴の幅を変える" tabindex="0" title="左右になぞって幅を変える（2回押すと元の幅）"><span class="writeSplitGrip"></span></div>
 <aside id="writeHistory" class="writeHistory" aria-label="論証の履歴"></aside>
 </div>
 <div id="writePreviewPane" class="writePreviewPane">
