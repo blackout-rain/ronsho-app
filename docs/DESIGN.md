@@ -58,6 +58,7 @@
 - 読み上げタブの「🔧 読み上げの記録」（`speechLogAdd`、メモリだけで保存しない）に、止まったわけが残る。実機で読み上げが止まる報告があれば、まずこの記録の写真・コピーをもらう。
 - **iPadは、声・無音の音声が鳴り始めた直後に、システム（Media Session）から「一時停止」の指示を自分で送ってくる**（v34.4の記録で確認：▶の0.1〜1.2秒後）。ロック画面・イヤホンの操作は `onSpeechSystemCommand` を通し、音を鳴らし始めてから3秒以内（`SPEECH_SYSTEM_PAUSE_IGNORE_MS`。`markSpeechOwnSoundStart` で印を付ける）の一時停止・停止は聞かない。Media Session の操作を `pauseSpeech` などに直接つながないこと（v34.4までは直接つないでいて、▶のたびに止まり「再生→一時停止」を繰り返していた）。
 - **`speechSynthesis.pause()/resume()` は使わない**（iPadでは再開しても黙ったまま・一時停止のまま固まる）。一時停止は声を止めて（cancel）、読んでいた文の頭（`onboundary` の位置から `speechSentenceStart`）を `speechResumePart`・`speechResumeOffset` に覚え、▶でそこから新しく話しかける（v34.5〜）。
+- タイトルは `speechTitleTextFor` を通して話す（v35.6〜）：「百選＋番号」と「〜事件／判決／決定」のすぐ後ろの「(83)」を外し、事件名は残す。「(1)総論」「〜の意義(2)」のような番号は論点の区別なので残す。画面の表示・本文は変えない。
 
 ## 5. 過去問の資料（js/exam-docs.js、v32.0〜）
 
