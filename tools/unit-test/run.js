@@ -2302,6 +2302,61 @@ console.log('\n■ 「✍️ 書く」：論証の履歴・字の大きさ（v35
   check('一覧の編集・削除も履歴に残す', /writeHistBefore\(ent\)/.test(read('js/entry-edit.js')) && /writeHistRecord\(ent, 'del'\)/.test(read('js/entry-edit.js')));
 }
 
+console.log('\n■ 引き継がれなかった学習記録：候補・前の本文・見比べ（v35.7）');
+{
+  const o = loadApp(['js/core.js', 'js/duplicate-check.js', 'js/entry-edit.js', 'js/write.js', 'js/write-history.js', 'js/orphan-log.js']);
+  o(`entries = [
+    { title: '死者名義訴訟（訴訟係属前の死亡）', subject: '民事訴訟法', body: '当事者の確定の基準が問題となる。' },
+    { title: '訴訟係属後の死亡と当然承継', subject: '民事訴訟法', body: '訴訟は中断する。' },
+    { title: '訴えの利益', subject: '民事訴訟法', body: '確認の利益が問題となる。' },
+    { title: '共犯の錯誤', subject: '刑法', body: '間接正犯と教唆犯は、共犯形式相互間の錯誤として、構成要件の重なり合う限度で故意が認められる。' },
+    { title: '416条の損害の範囲', subject: '民法', body: '特別の事情によって生じた損害は、予見すべきであったときに賠償を請求できる。' },
+    { title: '正当防衛', subject: '刑法', body: '急迫不正の侵害に対する行為をいう。' },
+    { title: '死者名義訴訟（別科目）', subject: '商法', body: 'x' }
+  ];
+  studyLog = {
+    '死者名義訴訟(訴訟係属前に死亡)': { history: ['2026-01-02', '2026-01-05'], subject: '民事訴訟法' },
+    '共犯形式相互間の錯誤': { history: ['2026-01-02'], subject: '刑法' },
+    '損害賠償の範囲の基準': { history: ['2026-02-01'], subject: '民法' },
+    '<img src=x onerror=1>': { history: [], memorized: true },
+    '訴えの利益': { history: ['2026-03-01'] }
+  }; orphanEntryArchive = {}; dupArchiveList = [];`);
+  const cands = t => o('(t => orphanFindCandidates(orphanBuildOldContents([t])[t], orphanBuildIndex(entries)))')(t);
+  const c1 = cands('死者名義訴訟(訴訟係属前に死亡)');
+  eq('論点名が少し違うだけの論証が一番上の候補（かっこの全角・半角は見ない）', c1[0] && c1[0].entry.title, '死者名義訴訟（訴訟係属前の死亡）');
+  check('「かなり似ている」になる', c1[0].score >= o('ORPHAN_CAND_STRONG'), String(c1[0].score));
+  check('「訴訟」だけが同じ論証は候補に出さない', !c1.some(c => c.entry.title === '訴えの利益'));
+  check('科目が違う論証は、同じ科目の論証より下', c1.findIndex(c => c.entry.subject === '商法') !== 0);
+  check('論点名が変わっていても、前の論点名の言葉が本文にあれば候補に出す', cands('共犯形式相互間の錯誤').some(c => c.entry.title === '共犯の錯誤'));
+  eq('似ているものが無ければ候補を出さない', cands('<img src=x onerror=1>').length, 0);
+  // 前の本文
+  const olds = () => o('orphanBuildOldContents(findOrphanedStudyLogTitles())');
+  eq('今ある論証の学習記録は対象にしない', Object.keys(olds()).includes('訴えの利益'), false);
+  eq('残っていなければ本文は空・科目は学習記録から', [olds()['損害賠償の範囲の基準'].body, olds()['損害賠償の範囲の基準'].subject], ['', '民法']);
+  const before = o('JSON.stringify([entries, studyLog])');
+  const n = o('orphanFillFromEntries')([
+    { title: '損害賠償の範囲の基準', subject: '民法', body: '特別の事情によって生じた損害は、予見できたときに賠償を請求できる。', bodyHtml: '<img src=x onerror=1>' },
+    { title: '訴えの利益', body: '上書きしない' }, { title: '関係のない論証', body: 'y' }, null, { title: 3 }
+  ]);
+  eq('昔のファイルから、同じ論点名の本文だけを足す', [n, o('Object.keys(orphanEntryArchive)')], [1, ['損害賠償の範囲の基準']]);
+  check('今の論証・学習記録は変わらない', o('JSON.stringify([entries, studyLog])') === before);
+  check('ファイルの HTML は控えに入れない', !/onerror/.test(o('JSON.stringify(orphanEntryArchive)')));
+  eq('一度分かった本文は、別のファイルで上書きしない', o('orphanFillFromEntries')([{ title: '損害賠償の範囲の基準', body: '別の本文' }]), 0);
+  eq('本文が似ていれば、論点名が違っても候補の一番上', cands('損害賠償の範囲の基準')[0].entry.title, '416条の損害の範囲');
+  o("dupArchiveList = [{ entry: { title: '共犯形式相互間の錯誤', body: '前の本文' }, deletedAt: '2026-01-01' }]");
+  eq('重複チェックで消した論証からも本文を出す', olds()['共犯形式相互間の錯誤'].body, '前の本文');
+  // 見比べる画面
+  o("orphanTargetTitle = '死者名義訴訟（訴訟係属前の死亡）'; studyLog[orphanTargetTitle] = { history: ['2026-04-01'] }");
+  const html = o("orphanCompareHtml(orphanBuildOldContents(['死者名義訴訟(訴訟係属前に死亡)'])['死者名義訴訟(訴訟係属前に死亡)'], [])");
+  check('引き継いだあとの学習の回数を先に見せる', html.includes('学習 1回 → 3回'), html);
+  check('今の論証の本文が出る・前の本文が無いときはそう書く', html.includes('当事者の確定の基準') && html.includes('本文はアプリに残っていません'));
+  check('論点名の HTML は字として出す', !/<img/.test(o("orphanCompareHtml(orphanBuildOldContents(['<img src=x onerror=1>'])['<img src=x onerror=1>'], [])")));
+  o("orphanOpenTitle = '共犯形式相互間の錯誤'; orphanSearchQuery = '急迫　侵害'");
+  check('検索は本文の言葉でも見つかる（空白で区切った全部を含む）', /正当防衛/.test(o('orphanSearchResultsHtml()')) && !/共犯の錯誤/.test(o('orphanSearchResultsHtml()')));
+  check('引き継ぐと回数が足され、一覧から消える', o("manualCarryOverStudyLog('死者名義訴訟(訴訟係属前に死亡)', orphanTargetTitle)") && o('studyLog[orphanTargetTitle].history.length') === 3 && !olds()['死者名義訴訟(訴訟係属前に死亡)']);
+  check('sw.js・index.html に orphan-log.js がある', /js\/orphan-log\.js/.test(read('sw.js')) && /js\/orphan-log\.js/.test(read('index.html')));
+}
+
 // 新しいセッションが最初に読む文書を、軽いままに保つ（2026-12-02 ユーザーの指示。Hub と同じ決まり）
 // 引き継ぎメモは「今」だけ（済んだことは docs/history/ へ）・設計は CLAUDE.md の目次から要る節だけ読む
 console.log('\n■ 最初に読む文書の字数（CLAUDE.md・引き継ぎメモ）');
