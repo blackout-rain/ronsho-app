@@ -230,3 +230,10 @@ GASのコードに、今まで使っていなかった種類のAPI（例：新�
   - 中身を変える所は `writeHistEdit(ent, fn)`（変える前に `writeHistBefore`：記録が無い・最後の版と今が違えば今を版に → 変える → `writeHistRecord`）。論証一覧の編集（`entry-edit.js`）・削除（`deleteEntryConfirmed`）・元に戻す（`writeHistAfterUndo`。作っただけの論証が消えたら履歴ごと消す）も残す。
   - 同期：`snapshot().writeHistory`。`AUTO_MERGED_FIELDS` の `mergeWriteHistory`（版の id で足し合わせ、同じ id は at の新しい方、at→id の順、新しい方から50個）。確認ポップアップは出さない。
   - 右の欄（`renderWriteHistory`）：押した論証（`focusin`）の版を新しい順に、前の版との違い（字ごと、`writeHistDiff`）・中身・「この版に戻す」（論点名がほかの論証と重なる版には戻せない。消した論証はその版で項目の最後に作り直す）。最後の版のあとにほかで変わっていれば、今の内容を先頭に出す。下に「科目で最近変えた論証」（版・editedAt・createdAt の新しい順、40件）。上に貼り付く道具の帯の高さ（`--write-tools-h`）のすぐ下に止める。
+
+## 14. 引き継がれなかった学習記録（js/orphan-log.js、v35.7〜）
+
+- 学習記録（`studyLog`）は論点名がキー。今の論証のどれとも論点名が一致しないものを一覧に出す（`findOrphanedStudyLogTitles`）。引き継ぎ・破棄・控え（`ronshoOrphanEntryArchiveV1`、同期対象）の保存は `duplicate-check.js` のまま。
+- 候補（`orphanFindCandidates`）：論点名の2字の並びを、珍しいものほど重くして比べる（「訴訟」だけが同じものを出さない）。前の本文が分かれば本文も比べ、分からなければ前の論点名の言葉が今の本文に出てくるかを見る。科目が違えば点を下げる。出すのは `ORPHAN_CAND_MIN` 以上を5件まで、⭐ は `ORPHAN_CAND_STRONG` 以上。候補を出すだけで、自動では引き継がない（引き継ぎは元に戻せない）。
+- 前の本文（`orphanBuildOldContents`）：控え → 重複チェックで消した論証 → 「書く」の履歴の順に探す。無ければ「📂 前の本文を探す」で選んだバックアップ・Word の、同じ論点名の本文だけを控えに足す（ファイルの HTML は入れない）。
+- 候補の計算は一覧を開いているときだけ。見比べる相手を選び直すだけのときは `renderOrphanedStudyLog(true)` で使い回す。

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>論証集アプリ v35.6（読み上げでタイトルの百選の番号・事件名の後ろの番号を読まない）</title>
+<title>論証集アプリ v35.7（引き継がれなかった学習記録に、似ている論証の候補と見比べる画面を付けた）</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0057e7">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,7 +25,7 @@ try {
 <script src="vendor/jszip/jszip.min.js"></script><link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.6</span></h1>
+<h1 id="appHomeLink" title="タップでホームに戻る"><span class="appIcon">📚</span><span class="appTitleText">論証集アプリ v35.7</span></h1>
 <div id="status"></div>
 <div id="syncConflictBanner" class="syncConflictBanner"></div>
 <div id="backupReminderBanner" class="backupReminderBanner"></div>
@@ -448,7 +448,7 @@ try {
 </div>
 <div class="dataIoSection">
 <div class="dataIoSectionTitle">🔗 引き継がれなかった学習記録</div>
-<div class="dupCheckIntro">Word再読み込み時、内容を大きく書き直した論証は自動での学習記録の引き継ぎに失敗することがあります。ここから引き継ぎ先の論証を選んで手動で引き継ぐか、不要であれば破棄できます（データが自動的に削除されることはありません）。</div>
+<div class="dupCheckIntro">Word再読み込み時、内容を大きく書き直した論証は自動での学習記録の引き継ぎに失敗することがあります。「🔍 見比べる」で、似ている論証の候補と中身を並べて見て、引き継ぐか、不要であれば破棄できます（データが自動的に削除されることはありません）。</div>
 <span class="speechDictToggle" id="orphanedStudyLogToggleBtn">▶ 一覧を表示する</span>
 <div id="orphanedStudyLogWrap" class="speechDictListWrap"></div>
 </div>
@@ -612,6 +612,7 @@ try {
 <script src="js/entry-edit.js"></script>
 <script src="js/write.js"></script>
 <script src="js/write-history.js"></script>
+<script src="js/orphan-log.js"></script>
 <script src="js/study-table.js"></script>
 <script src="js/quiz.js"></script>
 <script src="js/speech.js"></script>

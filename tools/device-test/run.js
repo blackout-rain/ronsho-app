@@ -268,6 +268,43 @@ async function testDevice(dev) {
       await page.evaluate(() => localStorage.removeItem('ronshoEntries'));
     }
 
+    // 「🔗 引き継がれなかった学習記録」（v35.7〜）：候補→見比べる→別の論証を検索→引き継ぐ
+    {
+      const tapO = async (loc) => { if (pw.devices[dev.desc].hasTouch) await loc.tap(); else await loc.click(); };
+      await page.evaluate(() => {
+        const long = '民事訴訟における当事者の確定の基準が問題となる。基準の明確性から、訴状の記載を合理的に解釈して決すべきである。'.repeat(4);
+        entries = [
+          { title: '死者名義訴訟（訴訟係属前の死亡）', subject: '民事訴訟法', body: long, bodyHtml: long },
+          { title: '訴えの利益', subject: '民事訴訟法', body: '確認の利益が問題となる。', bodyHtml: '確認の利益が問題となる。' },
+          { title: '正当防衛', subject: '刑法', body: '急迫不正の侵害', bodyHtml: '急迫不正の侵害' },
+        ];
+        studyLog = { '死者名義訴訟(訴訟係属前に死亡)': { history: ['2026-01-02', '2026-01-05'], subject: '民事訴訟法' }, '防衛の意思': { history: ['2026-01-02'], subject: '刑法' } };
+        saveEntries(); saveStudyLog();
+      });
+      await tapO(page.locator('.tabBtn[data-page="settingsPage"]'));
+      await tapO(page.locator('#orphanedStudyLogToggleBtn'));
+      const first = page.locator('.orphanedStudyLogRow').first();
+      check(/候補：死者名義訴訟（訴訟係属前の死亡）/.test(await first.textContent()), '学習記録の引き継ぎ：似ている論証が候補に出る');
+      await page.setInputFiles('.orphanFillInput', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ entries: [{ title: '死者名義訴訟(訴訟係属前に死亡)', subject: '民事訴訟法', body: '当事者の確定の基準が問題となる。訴状の記載から決すべきである。' }] })) });
+      await page.waitForSelector('.orphanNotice');
+      check(/1件の前の本文が見つかりました/.test(await page.textContent('.orphanNotice')), '学習記録の引き継ぎ：昔のバックアップから前の本文を出せる');
+      await tapO(first.locator('.orphanCompareBtn'));
+      const cols = await page.$$eval('.orphanCompare .dupEntryBody', (els) => els.map((x) => x.textContent.length));
+      check(cols.length === 2 && cols.every((n) => n > 10), '学習記録の引き継ぎ：前と今の本文が並ぶ', JSON.stringify(cols));
+      await page.locator('.orphanCompare').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(dir, '51_学習記録の引き継ぎ.png') });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(over <= 1, '学習記録の引き継ぎ：見比べる画面が横にはみ出さない', `${over}px`);
+      await page.locator('.orphanedStudyLogTargetInput').fill('急迫');
+      await tapO(page.locator('.orphanSearchResults .orphanCandBtn').first());
+      check(/正当防衛/.test(await page.textContent('.orphanCompare .dupPairEntries')), '学習記録の引き継ぎ：検索した論証に見比べる相手を変えられる');
+      await tapO(page.locator('.orphanCandList .orphanCandBtn').first());
+      await tapO(page.locator('.orphanedStudyLogLinkBtn'));
+      const after = await page.evaluate(() => ({ n: (JSON.parse(localStorage.getItem('ronshoStudyLog'))['死者名義訴訟（訴訟係属前の死亡）'] || { history: [] }).history.length, rows: document.querySelectorAll('.orphanedStudyLogRow').length }));
+      check(after.n === 2 && after.rows === 1, '学習記録の引き継ぎ：引き継ぐと記録が移り、一覧から消える', JSON.stringify(after));
+      await page.evaluate(() => { ['ronshoEntries', 'ronshoStudyLog', 'ronshoOrphanEntryArchiveV1'].forEach((k) => localStorage.removeItem(k)); entries = []; studyLog = {}; orphanEntryArchive = {}; });
+    }
+
     // 横にはみ出していないか（スマホ・iPadで横スクロールが出ると操作しにくい）
     await page.locator('.tabBtn[data-page="studyPage"]').click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
