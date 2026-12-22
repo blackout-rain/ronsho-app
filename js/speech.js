@@ -436,6 +436,34 @@ function normalizeSpeechText(text) {
 function speechTextFor(text) {
   return applySpeechDict(normalizeSpeechText(text));
 }
+// タイトルのうち、耳で聞いても役に立たない番号を読み上げから外す（v35.6〜。画面の表示と本文は変えない）。
+//   留学費用の返還合意(長谷工コーポレーション事件;百選12,野村證券事件(83))
+//   → 留学費用の返還合意(長谷工コーポレーション事件、野村證券事件)
+// 外すのは「百選＋番号」と、「〜事件」「〜判決」「〜決定」のすぐ後ろのかっこに入った番号だけ。
+// 「(1)総論」「〜の意義(2)」のような、論点の区別になる番号は残す
+const SPEECH_TITLE_NO = '[A-ZＡ-Ｚ]?[0-9０-９]+(?:[-－‐の][0-9０-９]+)?[①-⑳]?(?:事件)?';
+const SPEECH_TITLE_NO_LIST = SPEECH_TITLE_NO + '(?:\\s*[,，、・･]\\s*' + SPEECH_TITLE_NO + '(?=\\s*(?:[,，、・･;；)）〕\\]］]|$)))*';
+const SPEECH_TITLE_NO_PAREN = '[(（〔\\[［]\\s*' + SPEECH_TITLE_NO_LIST + '\\s*[)）〕\\]］]';
+const SPEECH_TITLE_HYAKUSEN_RE = new RegExp(
+  '\\s*[;；,，、・･]?\\s*(?:(?:憲法|行政法?|民法|家族法|商法|会社法|民事訴訟法|民訴法?|刑法|刑事訴訟法|刑訴法?|労働法?)?(?:判例)?)百選'
+  + '\\s*[ⅠⅡⅢ]?\\s*(?:[(（〔\\[［<＜〈]\\s*第?[0-9０-９]+版\\s*[)）〕\\]］>＞〉])?\\s*[-－‐]?\\s*'
+  + SPEECH_TITLE_NO_LIST + '(?:\\s*' + SPEECH_TITLE_NO_PAREN + ')*', 'g');
+const SPEECH_TITLE_CASE_NO_RE = new RegExp('(事件|判決|決定)(?:\\s*' + SPEECH_TITLE_NO_PAREN + ')+', 'g');
+function speechTitleWithoutNumbers(title) {
+  const src = String(title || '').replace(SPEECH_INVISIBLE_CHAR_RE, '');
+  const cut = src.replace(SPEECH_TITLE_HYAKUSEN_RE, '\u0000').replace(SPEECH_TITLE_CASE_NO_RE, '$1');
+  const out = cut
+    .replace(/([(（〔\[［])[\s\u0000]*\u0000[\s;；,，、・･\u0000]*/g, '$1') // かっこの頭から外した
+    .replace(/[\s\u0000]*\u0000[\s\u0000]*(?=[)）〕\]］]|$)/g, '') // かっこ・タイトルの終わりを外した
+    .replace(/[\s\u0000]*\u0000[\s;；,，、・･\u0000]*/g, '、') // 間を外した
+    .replace(/[(（〔\[［]\s*[)）〕\]］]/g, '') // 中身が無くなったかっこ
+    .replace(/^、/, '')
+    .trim();
+  return out || src; // 番号だけのタイトルは、黙ってしまわないようそのまま読む
+}
+function speechTitleTextFor(title) {
+  return speechTextFor(speechTitleWithoutNumbers(title));
+}
 // 画面を消した（ロックした）ときも読み上げが止まりにくいよう、読み上げ中は
 // 無音の音声をループ再生してページを「音声再生中」の状態に保ち、ロック画面の
 // 再生コントロール（Media Session）にも対応させる。ブラウザの音声合成そのものは
@@ -1204,7 +1232,7 @@ function speakCurrentEntry(startPart, bodyOffset) {
   }
   speechPart = 'title';
   speechBodyCharIndex = -1;
-  const titleUtterance = new SpeechSynthesisUtterance(speechTextFor(e.title));
+  const titleUtterance = new SpeechSynthesisUtterance(speechTitleTextFor(e.title));
   applySpeechVoice(titleUtterance);
   titleUtterance.rate = rate;
   titleUtterance.onstart = () => {
