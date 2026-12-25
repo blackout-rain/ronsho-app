@@ -15,14 +15,10 @@ rm -rf "$OUT" "$BUILD"; mkdir -p "$OUT" "$BUILD"
 command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen
 xcodegen -q -s "$HERE/project.yml" -p "$BUILD" -r "$HERE"
 
-SERVER=
-serve() { # 同じ番地で配信するフォルダを入れ替える（ホーム画面のアイコンはそのまま使える）
-  [ -n "$SERVER" ] && { kill "$SERVER"; wait "$SERVER" 2>/dev/null || true; }
-  rm -f "$OUT/page.json"
-  node "$HERE/site.js" "$1" "$OUT" & SERVER=$!
-  curl -sS --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
-}
-serve "$ROOT"
+DIRS=("$ROOT"); NAMES=(今)
+for v in "$@"; do NAMES+=("${v%%=*}"); DIRS+=("$(cd "${v#*=}" && pwd)"); done
+node "$HERE/site.js" "$OUT" "${DIRS[@]}" & SERVER=$!
+curl -sS --retry 120 --retry-delay 1 --retry-connrefused "http://localhost:$PORT/use/0" 2>/dev/null
 xcrun simctl list runtimes | grep iOS
 UDID="$(xcrun simctl create ronsho-test "$DEVICE" ${RUNTIME:+"$RUNTIME"})"
 trap 'kill $SERVER 2>/dev/null; xcrun simctl shutdown "$UDID" 2>/dev/null; xcrun simctl delete "$UDID"' EXIT
@@ -41,11 +37,10 @@ run_test() { # $1=テストの名前 $2=写真の名前の頭 $3=1なら、ぼ�
   grep -q "TEST EXECUTE SUCCEEDED" "$BUILD/$1_$2.log"
 }
 run_test test1_add now
-NG=0; CHECK=1
-for v in "今=$ROOT" "$@"; do # 不合格にするのは今の版だけ。ほかの版は見比べるために測る
+NG=0
+for i in "${!NAMES[@]}"; do # 不合格にするのは今の版（0番）だけ。ほかの版は見比べるために測る
   xcrun simctl terminate "$UDID" com.apple.webapp 2>/dev/null || true
-  serve "${v#*=}"
-  run_test test2_scroll "${v%%=*}" $CHECK || NG=1
-  CHECK=0
+  curl -sS "http://localhost:$PORT/use/$i"
+  run_test test2_scroll "${NAMES[$i]}" $((i == 0)) || NG=1
 done
 exit $NG
