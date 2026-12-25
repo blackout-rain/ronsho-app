@@ -34,13 +34,21 @@ if (typeof renderBadgesSection === 'function') renderBadgesSection();
 if (typeof renderSummarySection === 'function') renderSummarySection();
 if (typeof renderQuoteCard === 'function') renderQuoteCard();
 
+// v35.9：iPad・iPhone の「ホーム画面に追加」で開いたアプリか（Safari の中・パソコンは false）
+function isIosHomeApp(nav, standaloneDisplay) {
+  if (!nav || !('standalone' in nav)) return false; // navigator.standalone は Apple の端末だけにある
+  return nav.standalone === true || (!!standaloneDisplay && Number(nav.maxTouchPoints) > 1);
+}
+
 // v35.5：タブの帯は画面の上に貼り付く（style.css の .tabs）。その高さを --tabs-h にして、ほかの上に貼り付く部分をその下に止める。
 // 貼り付いている間は帯の下に影を付ける。
-// v35.8：帯は画面の上端から --tabs-edge（iPad の時計の帯のぼかしの分）だけ下に止まるので、--tabs-h にはその分も足す。
+// v35.8：帯は画面の上端から --tabs-edge（iPad のホーム画面アプリで、時計の帯の下にかかるぼかしの分）だけ下に止まるので、--tabs-h にはその分も足す。
 (function stickTabs() {
   const tabs = document.querySelector('.tabs');
   if (!tabs || !tabs.getBoundingClientRect || typeof window.addEventListener !== 'function') return;
   const root = document.documentElement;
+  const standaloneDisplay = typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
+  if (isIosHomeApp(navigator, standaloneDisplay)) root.classList.add('iosHomeApp');
   const edge = () => parseFloat(getComputedStyle(tabs).top) || 0;
   const fit = () => { if (tabs.offsetHeight) root.style.setProperty('--tabs-h', (tabs.offsetHeight + edge()) + 'px'); };
   let queued = false;

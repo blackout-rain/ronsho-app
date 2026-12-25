@@ -2269,6 +2269,17 @@ console.log('\n■ 「✍️ 書く」：論証の履歴・字の大きさ（v35
   const back = w('entries.find(e => e.hid === b.hid)');
   check('消した論証を、選んだ版で戻す（同じ名札・項目の最後）', back && back.title === '動機の不法' && back.bodyHtml === '動機の不法' && back.section === '法律行為', JSON.stringify(back));
   eq('戻した版が残る', w('writeHistLoad()[b.hid].slice(-1)[0].op'), 'restore');
+  // v35.9：同じミリ秒に続けて残しても、残した順のまま（前は id の乱数で入れ替わり、上のテストが時々落ちた）
+  eq('同じ時刻に続けて残した版は、残した順に並ぶ', w(`(() => {
+    for (let k = 0; k < 30; k++) {
+      const e = { hid: 'same' + k, title: '同時刻', subject: '同時刻の科目', bodyHtml: 'x' };
+      ['new', 'del', 'restore', 'del', 'back'].forEach(op => writeHistRecord(e, op, ${T}));
+      const got = writeHistLoad()[e.hid].map(v => v.op).join();
+      const all = writeHistLoad(); delete all[e.hid]; writeHistSave(all);
+      if (got !== 'new,del,restore,del,back') return got;
+    }
+    return 'ok';
+  })()`), 'ok');
   w('writeHistRestore(a.hid, writeHistLoad()[a.hid][0].id)');
   eq('今ある論証を前の版に戻す（★・本文）', w('[a.importance, a.bodyHtml]'), [1, '94条2項']);
   eq('戻す前の内容も版に残る', w('writeHistLoad()[a.hid].slice(-2).map(v => [v.op, v.b])'), [['edit', '書くで変えた'], ['restore', '94条2項']]);
@@ -2295,9 +2306,16 @@ console.log('\n■ 「✍️ 書く」：論証の履歴・字の大きさ（v35
     && /id="writeSplit"/.test(read('index.html')));
   // v35.5：タブの帯は上に貼り付き、ほかの貼り付く部分はその下（--tabs-h）に止める
   check('タブの帯を画面の上に貼り付ける', /\.tabs \{\n  position: sticky; top: var\(--tabs-edge\);/.test(css) && /--tabs-h/.test(read(path.join('js', 'init.js'))));
-  // v35.8：止める位置を 0 から --tabs-edge に変えた（iPad の時計の帯のぼかしがタブの1段目に重なるため。安全領域が無ければ 0）
-  check('タブの帯は時計の帯のぼかしの分だけ下に止め、空いた所を地の色で埋める', /--tabs-edge: min\(32px, calc\(env\(safe-area-inset-top, 0px\) \* 2\)\)/.test(css)
-    && /\.tabs\.tabsStuck::before \{[^}]*bottom: 100%; height: var\(--tabs-edge\); background: var\(--bg\)/.test(css));
+  // v35.8：止める位置を 0 から --tabs-edge に変えた（iPad の時計の帯の下のぼかしがタブの1段目に重なるため）
+  // v35.9：iPad のホーム画面アプリでは env(safe-area-inset-top) が 0 で効かなかったので、ホーム画面アプリかを見分けて決める
+  check('タブの帯は、iPad のホーム画面アプリのときだけ、ぼかしの分下に止める', /:root \{ --tabs-edge: 0px; \}/.test(css) && /:root\.iosHomeApp \{ --tabs-edge: 36px; \}/.test(css));
+  check('タブの帯の上の空いた所と時計の帯の後ろを地の色で埋める', /\.tabs\.tabsStuck::before \{[^}]*bottom: 100%; height: calc\(var\(--tabs-edge\) \+ 60px\); background: var\(--bg\)/.test(css));
+  const homeApp = vm.runInNewContext('(' + /function isIosHomeApp[\s\S]*?\n\}/.exec(read(path.join('js', 'init.js')))[0] + ')');
+  eq('ホーム画面アプリ：iPad・iPhone のホーム画面から開いた', homeApp({ standalone: true, maxTouchPoints: 5 }, false), true);
+  eq('ホーム画面アプリ：standalone の値が違っても、表示がアプリの形なら', homeApp({ standalone: false, maxTouchPoints: 5 }, true), true);
+  eq('ホーム画面アプリ：iPad の Safari の中は違う', homeApp({ standalone: false, maxTouchPoints: 5 }, false), false);
+  eq('ホーム画面アプリ：パソコンの Chrome のアプリは違う', homeApp({ maxTouchPoints: 0 }, true), false);
+  eq('ホーム画面アプリ：Mac のアプリは違う', homeApp({ standalone: false, maxTouchPoints: 0 }, true), false);
   check('ほかの上に貼り付く部分はタブの帯の下に止める', /\.writeTools \{[^}]*top: var\(--tabs-h, 0px\)/.test(css) && /precedentRichToolbar \{[^}]*top: var\(--tabs-h, 0px\)/.test(css)
     && /\.examDocPracticeRun, \.examDocPracticeOther \{[^}]*top: calc\(var\(--tabs-h, 0px\) \+ 8px\)/.test(css) && /\.writeHistory \{[^}]*top: calc\(var\(--tabs-h, 0px\)/.test(css));
   const coreSrc = read('js/core.js');
