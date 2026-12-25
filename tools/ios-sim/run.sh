@@ -30,17 +30,18 @@ xcrun simctl list devices booted
 wait $BUILDING
 xcrun simctl openurl "$UDID" "http://localhost:$PORT/ronsho-app/"
 
-run_test() { # $1=テストの名前 $2=写真の名前の頭
-  TEST_RUNNER_SHOT_DIR="$OUT" TEST_RUNNER_SHOT_NAME="$2" xcodebuild test-without-building -project "$BUILD/RonshoSim.xcodeproj" -scheme UITests \
+run_test() { # $1=テストの名前 $2=写真の名前の頭 $3=1なら、ぼけていたら不合格にする
+  TEST_RUNNER_SHOT_DIR="$OUT" TEST_RUNNER_SHOT_NAME="$2" TEST_RUNNER_SHOT_CHECK="${3:-0}" xcodebuild test-without-building -project "$BUILD/RonshoSim.xcodeproj" -scheme UITests \
     -only-testing "UITests/HomeAppTests/$1" -destination "id=$UDID" -derivedDataPath "$BUILD/dd" -parallel-testing-enabled NO > "$BUILD/$1_$2.log" 2>&1 || true
   grep -E "MEASURE|error:|Test Case|\*\* " "$BUILD/$1_$2.log" || true
   grep -q "TEST EXECUTE SUCCEEDED" "$BUILD/$1_$2.log"
 }
 run_test test1_add now
-NG=0
-for v in "今=$ROOT" "$@"; do
+NG=0; CHECK=1
+for v in "今=$ROOT" "$@"; do # 不合格にするのは今の版だけ。ほかの版は見比べるために測る
   xcrun simctl terminate "$UDID" com.apple.webapp 2>/dev/null || true
   serve "${v#*=}"
-  run_test test2_scroll "${v%%=*}" || NG=1
+  run_test test2_scroll "${v%%=*}" $CHECK || NG=1
+  CHECK=0
 done
 exit $NG

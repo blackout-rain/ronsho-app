@@ -70,8 +70,15 @@ final class HomeAppTests: XCTestCase {
         let name = env["SHOT_NAME"] ?? "now"
         XCUIDevice.shared.press(.home)
         sleep(2)
-        let icon = springboard.icons["論証集"]
-        for _ in 0..<3 where !icon.isHittable { springboard.swipeLeft(); sleep(1) }
+        // 1度開くと Dock の「最近使ったアプリ」にも出て2つになるので、押せる方を選ぶ
+        let icons = springboard.icons.matching(identifier: "論証集")
+        var icon: XCUIElement?
+        for _ in 0..<4 {
+            icon = icons.allElementsBoundByIndex.first { $0.isHittable }
+            if icon != nil { break }
+            springboard.swipeLeft(); sleep(1)
+        }
+        guard let icon else { shot("NG_\(name)_アイコン"); return XCTFail("ホーム画面の「論証集」が押せない") }
         icon.tap()
         sleep(6)
         shot("\(name)_1_開いた所")
@@ -87,5 +94,27 @@ final class HomeAppTests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: to)
         sleep(2)
         shot("\(name)_3_スクロール")
+        // 1段目の字が、2段目と同じくらいくっきりしているか（iPad が時計の帯の下にかけるぼかしに隠れていないか）
+        let up = sharpness(of: "論証一覧"), down = sharpness(of: "過去問ログ")
+        let ratio = down.edge > 0 ? Double(up.edge) / Double(down.edge) : 0
+        print("MEASURE \(name)：1段目の上端 \(up.top)px・くっきり度 \(up.edge)／2段目 \(down.edge)＝\(String(format: "%.2f", ratio))")
+        if env["SHOT_CHECK"] == "1" { XCTAssertGreaterThan(ratio, 0.7, "タブの1段目がぼけている") }
+    }
+
+    /// タブの中で、横に隣り合う点の明るさの差がいちばん大きい所（字の縁）。ぼけるほど小さい
+    func sharpness(of tab: String) -> (top: CGFloat, edge: Int) {
+        let frame = webapp.buttons.matching(NSPredicate(format: "label CONTAINS %@", tab)).firstMatch.frame
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return (frame.minY, 0) }
+        let scale = CGFloat(image.width) / springboard.frame.width
+        // 絵文字を除いた、字の所だけ
+        let area = CGRect(x: (frame.minX + frame.width * 0.35) * scale, y: (frame.minY + 6) * scale, width: frame.width * 0.55 * scale, height: (frame.height - 12) * scale).integral
+        guard let part = image.cropping(to: area) else { return (frame.minY, 0) }
+        let w = part.width, h = part.height
+        var gray = [UInt8](repeating: 0, count: w * h)
+        let context = CGContext(data: &gray, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        context?.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var edge = 0
+        for y in 0..<h { for x in 1..<w { edge = max(edge, abs(Int(gray[y * w + x]) - Int(gray[y * w + x - 1]))) } }
+        return (frame.minY, edge)
     }
 }
