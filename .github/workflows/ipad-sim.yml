@@ -9,14 +9,18 @@ permissions:
 
 jobs:
   sim:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: iPad シミュレータで動かす
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          RUNTIME: iOS27.2
         run: |
+          xcrun simctl list runtimes | grep iOS
           git worktree add -q "$RUNNER_TEMP/old" 521d80a77900e1ab205a4a0bdc7b6c7d130e3a58
           tools/ios-sim/run.sh "v35.8=$RUNNER_TEMP/old"
       - name: 写真をログに出す（Claude の作業環境は成果物の置き場所を開けないため）

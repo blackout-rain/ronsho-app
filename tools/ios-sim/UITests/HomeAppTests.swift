@@ -89,11 +89,18 @@ final class HomeAppTests: XCTestCase {
         hit?.tap()
         sleep(1)
         shot("\(name)_2_その他")
-        let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.8))
-        let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.35))
-        from.press(forDuration: 0.05, thenDragTo: to)
-        sleep(2)
+        // タブの帯が上に貼り付くまでなぞる（なぞりが効かないことがある。貼り付かないまま測ると、必ず合格になってしまう）
+        let first = webapp.buttons.matching(NSPredicate(format: "label CONTAINS %@", "論証一覧")).firstMatch
+        let before = first.frame.minY
+        for n in 0..<4 where first.frame.minY > 100 {
+            if n % 2 == 0 {
+                let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.8))
+                from.press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.35)))
+            } else { webapp.swipeUp() }
+            sleep(2)
+        }
         shot("\(name)_3_スクロール")
+        XCTAssertLessThan(first.frame.minY, 100, "スクロールしていない（はじめ \(before)）")
         // 1段目の字が、2段目と同じくらいくっきりしているか（iPad が時計の帯の下にかけるぼかしに隠れていないか）
         let up = sharpness(of: "論証一覧"), down = sharpness(of: "過去問ログ")
         let ratio = down.edge > 0 ? Double(up.edge) / Double(down.edge) : 0

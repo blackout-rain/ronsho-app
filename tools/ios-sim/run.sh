@@ -6,7 +6,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="$HERE/out"; BUILD="$HERE/build"
-DEVICE="${DEVICE:-iPad mini (A17 Pro)}"
+DEVICE="${DEVICE:-iPad mini (A17 Pro)}" # 画面の大きさ 744×1133
+RUNTIME="${RUNTIME:-}"                   # 例：iOS27.2（空なら Xcode に任せる）
 export PORT="${PORT:-8080}"
 rm -rf "$OUT" "$BUILD"; mkdir -p "$OUT" "$BUILD"
 command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen
@@ -19,13 +20,13 @@ serve() { # 同じ番地で配信するフォルダを入れ替える（ホー�
   curl -sS --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
 }
 serve "$ROOT"
-UDID="$(xcrun simctl create ronsho-test "$DEVICE")"
+UDID="$(xcrun simctl create ronsho-test "$DEVICE" ${RUNTIME:+"$RUNTIME"})"
 trap 'kill $SERVER 2>/dev/null; xcrun simctl shutdown "$UDID" 2>/dev/null; xcrun simctl delete "$UDID"' EXIT
 xcrun simctl boot "$UDID"
 # 起動を待つ間に組み立てる
 xcodebuild build-for-testing -quiet -project "$BUILD/RonshoSim.xcodeproj" -scheme UITests -destination "generic/platform=iOS Simulator" -derivedDataPath "$BUILD/dd" & BUILDING=$!
 xcrun simctl bootstatus "$UDID" -b | tail -1
-xcrun simctl list devices booted
+xcrun simctl list devices booted | grep -B1 Booted
 wait $BUILDING
 xcrun simctl openurl "$UDID" "http://localhost:$PORT/ronsho-app/"
 
