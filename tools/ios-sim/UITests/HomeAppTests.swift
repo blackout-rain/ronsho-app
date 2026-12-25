@@ -30,7 +30,8 @@ final class HomeAppTests: XCTestCase {
         return app
     }
 
-    func testHomeScreenApp() {
+    /// Safari で開いて「ホーム画面に追加」する
+    func test1_add() {
         safari.activate()
         // 起動したばかりのシミュレータは重く、読み込みが時間切れになることがあるので、出るまで読み直す
         let title = safari.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "論証集アプリ")).firstMatch
@@ -44,7 +45,7 @@ final class HomeAppTests: XCTestCase {
         sleep(3)
         shot("02_share"); dump(safari, "02_share")
         for n in 1...3 where find(safari, ["Add to Home Screen"], wait: 2) == nil {
-            if let more = find(safari, ["View More", "More"], wait: 1) { more.tap() } else { safari.swipeUp() }
+            if let more = find(safari, ["View More"], wait: 1) { more.tap() } else { safari.swipeUp() }
             sleep(1)
             shot("02_share_\(n)")
         }
@@ -56,15 +57,30 @@ final class HomeAppTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(2)
         shot("04_home"); dump(springboard, "04_home")
-        must(springboard, ["論証集"], "アイコン").tap()
-        sleep(5)
-        shot("05_top")
-        dump(webapp, "05_webapp")
-        dump(springboard, "05_springboard")
-        let s = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-        let e = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-        s.press(forDuration: 0.05, thenDragTo: e)
+        XCTAssertTrue(springboard.icons["論証集"].waitForExistence(timeout: 10), "ホーム画面に「論証集」が無い")
+    }
+
+    /// ホーム画面から開き、長いページ（⚙️ その他）を下にスクロールして撮る。SHOT_NAME は写真の名前の頭
+    func test2_scroll() {
+        let name = env["SHOT_NAME"] ?? "now"
+        XCUIDevice.shared.press(.home)
         sleep(2)
-        shot("06_scrolled")
+        let icon = springboard.icons["論証集"]
+        for _ in 0..<3 where !icon.isHittable { springboard.swipeLeft(); sleep(1) }
+        icon.tap()
+        sleep(6)
+        shot("\(name)_1_開いた所")
+        dump(webapp, "\(name)_webapp"); dump(springboard, "\(name)_springboard")
+        let tab = NSPredicate(format: "label CONTAINS %@", "その他")
+        let hit = [webapp, springboard, safari].lazy.map { $0.descendants(matching: .any).matching(tab).firstMatch }.first { $0.waitForExistence(timeout: 5) }
+        XCTAssertNotNil(hit, "「その他」のタブが見つからない")
+        hit?.tap()
+        sleep(1)
+        shot("\(name)_2_その他")
+        let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.8))
+        let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.35))
+        from.press(forDuration: 0.05, thenDragTo: to)
+        sleep(2)
+        shot("\(name)_3_スクロール")
     }
 }

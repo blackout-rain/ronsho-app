@@ -1,9 +1,10 @@
 #!/bin/bash
 # iPad シミュレータ（Mac 専用）で、ホーム画面アプリとしての見た目を確かめる。使い方は docs/DESIGN.md の 2。
-#   tools/ios-sim/run.sh [配信するフォルダ（既定はこのリポジトリ）]
+#   tools/ios-sim/run.sh                    このリポジトリの今の版を撮る
+#   tools/ios-sim/run.sh 前=../old-checkout  ほかの版のフォルダも続けて撮る（名前=フォルダ。いくつでも）
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SITE="$(cd "${1:-$HERE/../..}" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="$HERE/out"; BUILD="$HERE/build"
 DEVICE="${DEVICE:-iPad mini (A17 Pro)}"
 export PORT="${PORT:-8080}"
@@ -11,7 +12,14 @@ rm -rf "$OUT" "$BUILD"; mkdir -p "$OUT" "$BUILD"
 command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen
 xcodegen -q -s "$HERE/project.yml" -p "$BUILD" -r "$HERE"
 
-node "$SITE/tools/dev-server/serve.js" & SERVER=$!
+SERVER=
+serve() { # 同じ番地で配信するフォルダを入れ替える（ホーム画面のアイコンはそのまま使える）
+  [ -n "$SERVER" ] && { kill "$SERVER"; wait "$SERVER" 2>/dev/null || true; }
+  node "$1/tools/dev-server/serve.js" & SERVER=$!
+  sleep 1
+  curl -sS "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
+}
+serve "$ROOT"
 UDID="$(xcrun simctl create ronsho-test "$DEVICE")"
 trap 'kill $SERVER 2>/dev/null; xcrun simctl shutdown "$UDID" 2>/dev/null; xcrun simctl delete "$UDID"' EXIT
 xcrun simctl boot "$UDID"
@@ -20,8 +28,19 @@ xcodebuild build-for-testing -quiet -project "$BUILD/RonshoSim.xcodeproj" -schem
 xcrun simctl bootstatus "$UDID" -b | tail -1
 xcrun simctl list devices booted
 wait $BUILDING
-curl -sS -o /dev/null -w "サーバー %{http_code}\n" "http://localhost:$PORT/ronsho-app/"
 xcrun simctl openurl "$UDID" "http://localhost:$PORT/ronsho-app/"
-sleep 8
-TEST_RUNNER_SHOT_DIR="$OUT" xcodebuild test-without-building -project "$BUILD/RonshoSim.xcodeproj" -scheme UITests -destination "id=$UDID" -derivedDataPath "$BUILD/dd" -parallel-testing-enabled NO 2>&1 | tee "$OUT/xcodebuild.log" | grep --line-buffered -E "MEASURE|error:|Test Case|\*\*" || true
-grep -q "TEST EXECUTE SUCCEEDED" "$OUT/xcodebuild.log"
+
+run_test() { # $1=テストの名前 $2=写真の名前の頭
+  TEST_RUNNER_SHOT_DIR="$OUT" TEST_RUNNER_SHOT_NAME="$2" xcodebuild test-without-building -project "$BUILD/RonshoSim.xcodeproj" -scheme UITests \
+    -only-testing "UITests/HomeAppTests/$1" -destination "id=$UDID" -derivedDataPath "$BUILD/dd" -parallel-testing-enabled NO > "$BUILD/$1_$2.log" 2>&1 || true
+  grep -E "MEASURE|error:|Test Case|\*\* " "$BUILD/$1_$2.log" || true
+  grep -q "TEST EXECUTE SUCCEEDED" "$BUILD/$1_$2.log"
+}
+run_test test1_add now
+NG=0
+for v in "今=$ROOT" "$@"; do
+  xcrun simctl terminate "$UDID" com.apple.webapp 2>/dev/null || true
+  serve "${v#*=}"
+  run_test test2_scroll "${v%%=*}" || NG=1
+done
+exit $NG
