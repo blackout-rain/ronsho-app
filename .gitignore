@@ -4,3 +4,7 @@ __pycache__/
 
 # 実機に近い環境での画面テスト（tools/device-test/run.js）の画面写真
 tools/device-test/out/
+
+# iPad シミュレータの画面テスト（tools/ios-sim）の写真と、毎回作り直すプロジェクト
+tools/ios-sim/out/
+tools/ios-sim/build/

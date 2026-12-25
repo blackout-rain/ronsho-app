@@ -1,0 +1,49 @@
+# iPad シミュレータで、ホーム画面アプリとしての見た目を確かめる（docs/DESIGN.md の 2）。
+# Mac の順番待ちがあり10分ほどかかるので、毎回の CI には入れず、見た目を変えたときに手で動かす。
+name: ipad-sim
+
+on:
+  workflow_dispatch:
+    inputs:
+      compare:
+        description: 見比べる版（コミットかブランチ。空なら今の版だけ）
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: iPad シミュレータで動かす
+        env:
+          # ぼかしなどの見た目は iPadOS の版で違う（26.5 では実機のぼかしが出なかった）。実機の版に合わせる
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+          RUNTIME: iOS27.2
+          COMPARE: ${{ inputs.compare }}
+        run: |
+          if [ -n "$COMPARE" ]; then
+            git worktree add -q --detach "$RUNNER_TEMP/old" "$COMPARE" 2>/dev/null || git worktree add -q --detach "$RUNNER_TEMP/old" "origin/$COMPARE"
+            tools/ios-sim/run.sh "前=$RUNNER_TEMP/old"
+          else
+            tools/ios-sim/run.sh
+          fi
+      - name: 写真をログに出す（Claude の作業環境は成果物の置き場所を開けないため）
+        if: always()
+        run: |
+          cd tools/ios-sim/out
+          for f in *.png; do sips -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null; done
+          echo "SHOTS_BEGIN"; COPYFILE_DISABLE=1 tar --no-xattrs -czf - *.jpg *.txt | base64 -b 900; echo; echo "SHOTS_END"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-sim
+          path: |
+            tools/ios-sim/out/*.png
+            tools/ios-sim/out/*.txt

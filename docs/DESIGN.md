@@ -29,6 +29,11 @@
   - 本物のクラウド同期（GAS）・Googleログインへの通信は止めてある（実データを触らないため）。ログイン・同期は `redirect_uri` が本番URL固定のため、ローカルでは確かめられない。
   - 必要なもの：`npm i -g playwright && npx playwright install webkit chromium`。
   - Claude Code のクラウドの作業環境（「ronsho-app」）では、Chromium は最初から入っていて、WebKit は setup script が入れる（`cdn.playwright.dev`・`playwright.download.prss.microsoft.com` を許可済み）。入っていなければ、入っている Playwright と同じ版で `node /opt/node-tools/node_modules/playwright/cli.js install-deps webkit` → `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers node /opt/node-tools/node_modules/playwright/cli.js install webkit`（`npx playwright install` は別の版を入れて Chromium が見つからなくなるので使わない）。
+- **iPad シミュレータ**（`tools/ios-sim`、GitHub の Mac で動く）：Safari で開く→「ホーム画面に追加」→ホーム画面から開く→スクロール、を自動で行い、写真を撮る。時計の帯・そのぼかしなど、上の画面テストに出ない「iPad 本体が付ける見た目」はこれで確かめる。タブの1段目の字のくっきり度が2段目の7割を切ったら不合格。
+  - 動かし方：`gh api -X POST repos/blackout-rain/ronsho-app/actions/workflows/ipad-sim.yml/dispatches -f ref=<ブランチ> [-f 'inputs[compare]=<見比べるコミット>']`（GitHub の Actions の画面の「Run workflow」でも同じ）。10分ほど。写真は `tools/ios-sim/fetch-shots.sh <run の番号>`。毎回の CI には入れていない（Mac を借りられず「not acquired」で終わることがある。手順が0個のまま失敗していたら、`rerun-failed-jobs` で頼み直す）。Mac なら `tools/ios-sim/run.sh` で手元でも動く。
+  - **見た目の直しは、直す前の版で不具合が再現することも見る**（`compare`）。iPadOS 26.5 では v35.8 でもぼけず、再現しなかった。27.2 で実機と同じになった。iPadOS が上がったら `RUNTIME` と `DEVELOPER_DIR` を合わせる。
+  - 再現できないもの：読み上げと音の取り合い・画面オフ・実際のログインと同期・指の操作感。
+- 上の画面テスト（Playwright）の注意：
   - WebKit でも、iPad実機の「ホーム画面アプリ」特有の動き（読み上げと音の取り合い・画面オフ・Media Session の指示など）は再現できない。読み上げの不具合は引き続き実機の「🔧 読み上げの記録」で確かめる。
 
 ## 3. 条文（js/lawref.js）
@@ -190,7 +195,7 @@ GASのコードに、今まで使っていなかった種類のAPI（例：新�
 - 実機（特にモバイル）での不具合報告は、可能な限り**ブラウザの開発者ツールのConsole/Networkタブの実際の内容**（エラーメッセージ全文、レスポンスのJSON、ステータスコード）を確認してから対応すること。憶測での複数回の修正は手戻りが大きい。
 - GASの実行ログ（Apps Scriptエディタ左メニューの「実行数」）で、直近の`doGet`/`doPost`の成否・エラー内容を確認できる。ただし「失敗しました」ではなく「完了」と出ていても、**中身のJSONが`{ok:false, ...}`という「アプリケーションレベルの失敗」であることがある**（例外は起きていないが処理は失敗、というケース）ため、実行ログのステータスだけで判断しないこと。
 - iOSでホーム画面に追加したPWAは、通常のブラウザ（Safari/Chrome）とは**別の独立したlocalStorage領域**を持つ。データが「消えた」ように見えても、実際は別の保存領域を見ているだけのことが多い（クラウド同期・再ログインで復旧できる）。
-- タブの帯は画面の上に貼り付く（v35.5〜）。ほかに `position: sticky` で上に止める部分を足すときは `top: var(--tabs-h, 0px)`（＋余白）にする（`js/init.js` が帯の高さ＋`--tabs-edge` を入れる）。iPad のホーム画面アプリは、時計の帯の下から画面が始まり、**`env(safe-area-inset-top)` は 0**（写真から。時計の帯の分は約32px）。スクロール中は、そこからさらに約32px 下までぼかしがかかり、Web からは消せない。そこで `isIosHomeApp`（`js/init.js`）で見分けて `html.iosHomeApp` を付け、帯を `--tabs-edge`（36px。ほかの画面は 0）だけ下に止め、空いた所と時計の帯の後ろを `.tabsStuck::before` で地の色に埋める（v35.9〜）。表の見出しのように、スクロールする箱の中で止めるものは 0 のまま。
+- タブの帯は画面の上に貼り付く（v35.5〜）。ほかに `position: sticky` で上に止める部分を足すときは `top: var(--tabs-h, 0px)`（＋余白）にする（`js/init.js` が帯の高さ＋`--tabs-edge` を入れる）。iPad のホーム画面アプリは、時計の帯の下から画面が始まり、**`env(safe-area-inset-top)` は 0**（写真から。時計の帯の分は約32px）。スクロール中は、そこからさらに約32px 下までぼかしがかかり、Web からは消せない。そこで `isIosHomeApp`（`js/init.js`）で見分けて `html.iosHomeApp` を付け、帯を `--tabs-edge`（36px。ほかの画面は 0）だけ下に止め、空いた所を `.tabsStuck::before` で地の色に埋める（v35.9〜）。時計の帯の後ろまで埋めるつもりで上に 60px 伸ばしたが、シミュレータ（27.2）では効かず、後ろに中身がうっすら透ける（タブは読める）。表の見出しのように、スクロールする箱の中で止めるものは 0 のまま。
 - GitHub PagesおよびService Workerのキャッシュは、デプロイ直後は反映まで数分かかることがある。「デプロイしたのに直らない」という報告を受けたら、まずバージョン番号（`index.html`のh1表示）が最新になっているか確認する。
 
 ## 12. 採点実感の色分けの手直しと学習（js/exam-hl.js、v34.7〜）
