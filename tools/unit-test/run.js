@@ -2294,7 +2294,10 @@ console.log('\n■ 「✍️ 書く」：論証の履歴・字の大きさ（v35
   check('書く欄の右に履歴（間に幅を変えるつまみ）', /\.writeEditWrap \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 16px clamp\(200px, var\(--write-hist-w, 320px\), calc\(100% - 336px\)\);/.test(css)
     && /id="writeSplit"/.test(read('index.html')));
   // v35.5：タブの帯は上に貼り付き、ほかの貼り付く部分はその下（--tabs-h）に止める
-  check('タブの帯を画面の上に貼り付ける', /\.tabs \{\n  position: sticky; top: 0;/.test(css) && /--tabs-h/.test(read(path.join('js', 'init.js'))));
+  check('タブの帯を画面の上に貼り付ける', /\.tabs \{\n  position: sticky; top: var\(--tabs-edge\);/.test(css) && /--tabs-h/.test(read(path.join('js', 'init.js'))));
+  // v35.8：止める位置を 0 から --tabs-edge に変えた（iPad の時計の帯のぼかしがタブの1段目に重なるため。安全領域が無ければ 0）
+  check('タブの帯は時計の帯のぼかしの分だけ下に止め、空いた所を地の色で埋める', /--tabs-edge: min\(32px, calc\(env\(safe-area-inset-top, 0px\) \* 2\)\)/.test(css)
+    && /\.tabs\.tabsStuck::before \{[^}]*bottom: 100%; height: var\(--tabs-edge\); background: var\(--bg\)/.test(css));
   check('ほかの上に貼り付く部分はタブの帯の下に止める', /\.writeTools \{[^}]*top: var\(--tabs-h, 0px\)/.test(css) && /precedentRichToolbar \{[^}]*top: var\(--tabs-h, 0px\)/.test(css)
     && /\.examDocPracticeRun, \.examDocPracticeOther \{[^}]*top: calc\(var\(--tabs-h, 0px\) \+ 8px\)/.test(css) && /\.writeHistory \{[^}]*top: calc\(var\(--tabs-h, 0px\)/.test(css));
   const coreSrc = read('js/core.js');

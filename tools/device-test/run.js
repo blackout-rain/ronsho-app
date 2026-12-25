@@ -226,6 +226,29 @@ async function testDevice(dev) {
       });
       check(Math.abs(stick.tabsTop) <= 1 && stick.hitTab && stick.stuck, 'タブの帯：下にスクロールしても上に見えて押せる', JSON.stringify(stick));
       check(Math.abs(stick.toolsTop - stick.tabsH) <= 2, '「書く」：道具の帯はタブの帯のすぐ下に止まる', JSON.stringify(stick));
+      // v35.8：iPad のホーム画面アプリ（安全領域がある画面）のまね。ぼかしの分だけ下に止まり、空いた所に後ろの文字が見えず、道具の帯はその下
+      const edge = await page.evaluate(async () => {
+        const root = document.documentElement;
+        const spacer = document.createElement('div');
+        spacer.style.height = '3000px';
+        document.getElementById('writeWrap').appendChild(spacer);
+        root.style.setProperty('--tabs-edge', '32px');
+        window.dispatchEvent(new Event('resize'));
+        window.scrollTo(0, 1500);
+        await new Promise((r) => setTimeout(r, 300));
+        const tabs = document.querySelector('.tabs');
+        const t = tabs.getBoundingClientRect();
+        const above = document.elementFromPoint(innerWidth / 2, 10);
+        const fill = getComputedStyle(tabs, '::before');
+        const r = { top: t.top, bottom: t.bottom, covered: !!(above && above.closest('.tabs')), fillH: fill.height, fillBg: fill.backgroundColor, tabsBg: getComputedStyle(tabs).backgroundColor,
+          toolsTop: document.getElementById('writeTools').getBoundingClientRect().top };
+        window.__edgeReset = () => { root.style.removeProperty('--tabs-edge'); window.dispatchEvent(new Event('resize')); window.scrollTo(0, 0); spacer.remove(); };
+        return r;
+      });
+      await page.screenshot({ path: path.join(dir, '書く_タブの帯（時計の帯のぼかしの分だけ下）.png') });
+      await page.evaluate(() => window.__edgeReset());
+      check(Math.abs(edge.top - 32) <= 1 && edge.covered && edge.fillH === '32px' && edge.fillBg === edge.tabsBg && Math.abs(edge.toolsTop - edge.bottom) <= 2,
+        'タブの帯：時計の帯のぼかしの分だけ下に止まり、空いた所は地の色・道具の帯はその下', JSON.stringify(edge));
       // v35.5：本文と履歴の間のつまみを左になぞると履歴が広がり、開き直しても残る（狭い画面ではつまみを出さない）
       if (!before.narrow) {
         const box = await page.locator('#writeSplit .writeSplitGrip').boundingBox();

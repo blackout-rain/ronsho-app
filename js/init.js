@@ -36,19 +36,21 @@ if (typeof renderQuoteCard === 'function') renderQuoteCard();
 
 // v35.5：タブの帯は画面の上に貼り付く（style.css の .tabs）。その高さを --tabs-h にして、ほかの上に貼り付く部分をその下に止める。
 // 貼り付いている間は帯の下に影を付ける。
+// v35.8：帯は画面の上端から --tabs-edge（iPad の時計の帯のぼかしの分）だけ下に止まるので、--tabs-h にはその分も足す。
 (function stickTabs() {
   const tabs = document.querySelector('.tabs');
   if (!tabs || !tabs.getBoundingClientRect || typeof window.addEventListener !== 'function') return;
   const root = document.documentElement;
-  const fit = () => { if (tabs.offsetHeight) root.style.setProperty('--tabs-h', tabs.offsetHeight + 'px'); };
+  const edge = () => parseFloat(getComputedStyle(tabs).top) || 0;
+  const fit = () => { if (tabs.offsetHeight) root.style.setProperty('--tabs-h', (tabs.offsetHeight + edge()) + 'px'); };
   let queued = false;
   const shade = () => {
     queued = false;
-    tabs.classList.toggle('tabsStuck', (window.scrollY || 0) > 0 && tabs.getBoundingClientRect().top <= 1);
+    tabs.classList.toggle('tabsStuck', (window.scrollY || 0) > 0 && tabs.getBoundingClientRect().top <= edge() + 1);
   };
   fit();
   shade();
   if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(tabs);
-  else window.addEventListener('resize', fit);
+  window.addEventListener('resize', fit);
   window.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(shade); } }, { passive: true });
 })();
