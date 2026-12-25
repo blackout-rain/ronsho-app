@@ -4,7 +4,7 @@
 
 設計 `docs/DESIGN.md` は最初には読まず、触るところの節だけを読む（節を足したら、この目次にも足す）:
 - 1. アーキテクチャ概要（ローカルファースト・主要ファイル・テストの道具）
-- 2. ローカルでの確認（`tools/dev-server`・`tools/device-test`）
+- 2. ローカルでの確認（`tools/dev-server`・`tools/device-test`・iPad シミュレータ `tools/ios-sim`）
 - 3. 条文（`js/lawref.js`。全条ダウンロード・開いた条文）
 - 4. 読み上げ（`js/speech.js`。iPad の癖）
 - 5. 過去問の資料（`js/exam-docs.js`・`tools/exam-fetch`）
