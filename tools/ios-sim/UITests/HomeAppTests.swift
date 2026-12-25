@@ -41,8 +41,13 @@ final class HomeAppTests: XCTestCase {
         }
         shot("01_safari")
         if !title.exists { dump(safari, "NG_読み込み"); XCTFail("アプリのページが読み込めない") }
-        must(safari, ["ShareButton", "Share"], "共有").tap()
-        sleep(3)
+        // 起動したばかりだと、押しても共有の画面が開かないことがあるので、開くまで押し直す
+        for n in 1...4 {
+            must(safari, ["ShareButton", "Share"], "共有").tap()
+            if find(safari, ["View More", "Add to Home Screen"], wait: 15) != nil { break }
+            print("MEASURE 共有を押し直し \(n)")
+        }
+        sleep(1)
         shot("02_share"); dump(safari, "02_share")
         for n in 1...3 where find(safari, ["Add to Home Screen"], wait: 2) == nil {
             if let more = find(safari, ["View More"], wait: 1) { more.tap() } else { safari.swipeUp() }
