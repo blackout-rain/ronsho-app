@@ -73,27 +73,25 @@ final class HomeAppTests: XCTestCase {
     /// ホーム画面から開き、長いページ（⚙️ その他）を下にスクロールして撮る。SHOT_NAME は写真の名前の頭
     func test2_scroll() {
         let name = env["SHOT_NAME"] ?? "now"
-        XCUIDevice.shared.press(.home)
-        sleep(2)
-        // 1度開くと Dock の「最近使ったアプリ」にも出て2つになるので、押せる方を選ぶ
-        let icons = springboard.icons.matching(identifier: "論証集")
-        var icon: XCUIElement?
-        for _ in 0..<4 {
-            icon = icons.allElementsBoundByIndex.first { $0.isHittable }
-            if icon != nil { break }
-            springboard.swipeLeft(); sleep(1)
+        // 追加した直後に初めて開くと、しばらく白い画面のままになる。タブが出るまで待ち、出なければ開き直す
+        let tab = webapp.buttons.matching(NSPredicate(format: "label CONTAINS %@", "その他")).firstMatch
+        for n in 1...3 {
+            openFromHome(name)
+            if tab.waitForExistence(timeout: 60) { break }
+            print("MEASURE 開き直し \(n)"); shot("\(name)_白い画面\(n)")
+            webapp.terminate(); sleep(2)
         }
-        guard let icon else { shot("NG_\(name)_アイコン"); return XCTFail("ホーム画面の「論証集」が押せない") }
-        icon.tap()
-        sleep(6)
         shot("\(name)_1_開いた所")
-        dump(webapp, "\(name)_webapp"); dump(springboard, "\(name)_springboard")
-        let tab = NSPredicate(format: "label CONTAINS %@", "その他")
-        let hit = [webapp, springboard, safari].lazy.map { $0.descendants(matching: .any).matching(tab).firstMatch }.first { $0.waitForExistence(timeout: 5) }
-        XCTAssertNotNil(hit, "「その他」のタブが見つからない")
-        hit?.tap()
-        sleep(1)
+        XCTAssertTrue(tab.exists, "開いてもタブが出ない")
+        // 出てすぐは押しても効かないことがあるので、「その他」の中身が出るまで押し直す
+        let inside = webapp.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "表示テーマ")).firstMatch
+        for n in 1...5 {
+            tab.tap()
+            if inside.waitForExistence(timeout: 8) { break }
+            print("MEASURE タブを押し直し \(n)")
+        }
         shot("\(name)_2_その他")
+        XCTAssertTrue(inside.exists, "「その他」に切り替わらない")
         // タブの帯が上に貼り付くまでなぞる（なぞりが効かないことがある。貼り付かないまま測ると、必ず合格になってしまう）
         let first = webapp.buttons.matching(NSPredicate(format: "label CONTAINS %@", "論証一覧")).firstMatch
         let before = first.frame.minY
@@ -111,6 +109,20 @@ final class HomeAppTests: XCTestCase {
         let ratio = down.edge > 0 ? Double(up.edge) / Double(down.edge) : 0
         print("MEASURE \(name)：1段目の上端 \(up.top)px・くっきり度 \(up.edge)／2段目 \(down.edge)＝\(String(format: "%.2f", ratio))")
         if env["SHOT_CHECK"] == "1" { XCTAssertGreaterThan(ratio, 0.7, "タブの1段目がぼけている") }
+    }
+
+    /// ホーム画面の「論証集」を押す
+    func openFromHome(_ name: String) {
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        // 1度開くと Dock の「最近使ったアプリ」にも出て2つになるので、押せる方を選ぶ
+        let icons = springboard.icons.matching(identifier: "論証集")
+        for _ in 0..<4 {
+            if let icon = icons.allElementsBoundByIndex.first(where: { $0.isHittable }) { icon.tap(); return }
+            springboard.swipeLeft(); sleep(1)
+        }
+        shot("NG_\(name)_アイコン")
+        XCTFail("ホーム画面の「論証集」が押せない")
     }
 
     /// タブの中で、横に隣り合う点の明るさの差がいちばん大きい所（字の縁）。ぼけるほど小さい
