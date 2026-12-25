@@ -16,8 +16,7 @@ SERVER=
 serve() { # 同じ番地で配信するフォルダを入れ替える（ホーム画面のアイコンはそのまま使える）
   [ -n "$SERVER" ] && { kill "$SERVER"; wait "$SERVER" 2>/dev/null || true; }
   node "$1/tools/dev-server/serve.js" & SERVER=$!
-  sleep 1
-  curl -sS "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
+  curl -sS --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
 }
 serve "$ROOT"
 UDID="$(xcrun simctl create ronsho-test "$DEVICE")"
