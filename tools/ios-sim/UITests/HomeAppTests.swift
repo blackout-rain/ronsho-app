@@ -94,14 +94,10 @@ final class HomeAppTests: XCTestCase {
     func test2_scroll() {
         let name = env["SHOT_NAME"] ?? "now"
         // 起動したばかりだと、開く・押す・なぞるのどれも効かないことがあるので、効いたのを確かめて進む
-        var now: Page?
-        for n in 1...3 {
-            openFromHome(name)
-            now = page(wait: 60)
-            if now != nil { break }
-            print("MEASURE 開き直し \(n)"); shot("NG_\(name)_開かない\(n)")
-            webapp.terminate(); sleep(2)
-        }
+        // 開いても白いまま（ページを1つも求めに来ない）のことがある。同じテストの中で開き直しても変わらず、テストごと起動し直すと開くので、
+        // 早めにあきらめて run.sh の測り直しに任せる
+        openFromHome(name)
+        let now = page(wait: 60)
         shot("\(name)_1_開いた所")
         XCTAssertNotNil(now, "ホーム画面から開いても、ページの知らせが来ない")
         for n in 1...5 {

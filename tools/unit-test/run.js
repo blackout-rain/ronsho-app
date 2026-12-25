@@ -2323,6 +2323,17 @@ console.log('\n■ 「✍️ 書く」：論証の履歴・字の大きさ（v35
   check('一覧の編集・削除も履歴に残す', /writeHistBefore\(ent\)/.test(read('js/entry-edit.js')) && /writeHistRecord\(ent, 'del'\)/.test(read('js/entry-edit.js')));
 }
 
+console.log('\n■ シェルの道具：Mac の古い bash でも動く書き方');
+{
+  // Mac の bash 3.2 は「$n）」の全角文字を変数の名前の一部とみなして止まる。手元の新しい bash では気づけない（iPad シミュレータのテストが、測れていないのに成功になった）
+  const bad = (src) => src.split('\n').filter(l => !/^\s*#/.test(l) && /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]/.test(l));
+  eq('見つけ方：「$n）」は見つけ、「${n}）」は見つけない', [bad('echo "$n）"').length, bad('echo "${n}）"').length], [1, 0]);
+  const dir = path.join(ROOT, 'tools', 'ios-sim');
+  fs.readdirSync(dir).filter(n => n.endsWith('.sh')).forEach(n => eq('変数のすぐ後ろに全角文字が無い：' + n, bad(fs.readFileSync(path.join(dir, n), 'utf8')), []));
+  const run = fs.readFileSync(path.join(dir, 'run.sh'), 'utf8');
+  check('途中で止まったら成功にしない', /trap finish EXIT/.test(run) && /\[ "\$DONE" = 1 \] \|\| \{[^}]*exit 1; \}/.test(run) && /\nDONE=1\n$/.test(run));
+}
+
 console.log('\n■ 引き継がれなかった学習記録：候補・前の本文・見比べ（v35.7）');
 {
   const o = loadApp(['js/core.js', 'js/duplicate-check.js', 'js/entry-edit.js', 'js/write.js', 'js/write-history.js', 'js/orphan-log.js']);
