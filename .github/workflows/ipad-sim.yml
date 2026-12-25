@@ -1,0 +1,31 @@
+name: ipad-sim
+
+on:
+  push:
+    branches: [claude/cool-bell-24hyig]
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        site: [now, 521d80a77900e1ab205a4a0bdc7b6c7d130e3a58]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 比べる版を取り出す
+        if: matrix.site != 'now'
+        run: git worktree add "$RUNNER_TEMP/site" ${{ matrix.site }}
+      - name: iPad シミュレータで動かす
+        run: tools/ios-sim/run.sh "${{ matrix.site == 'now' && '.' || format('{0}/site', runner.temp) }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.site }}
+          path: tools/ios-sim/out

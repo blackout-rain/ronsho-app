@@ -1,0 +1,21 @@
+# XcodeGen の設計図（Xcode のプロジェクトは毎回ここから作り、リポジトリには入れない）
+name: RonshoSim
+options:
+  bundleIdPrefix: test.ronsho
+  deploymentTarget: { iOS: "26.0" }
+settings:
+  base: { CODE_SIGNING_ALLOWED: NO, SWIFT_VERSION: "5.0", GENERATE_INFOPLIST_FILE: YES, TARGETED_DEVICE_FAMILY: "1,2" }
+targets:
+  Host: # UI テストには相手のアプリが1つ要るので置く、空のアプリ
+    type: application
+    platform: iOS
+    sources: [App]
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: Host }]
+schemes:
+  UITests:
+    build: { targets: { Host: all, UITests: [test] } }
+    test: { targets: [UITests] }
