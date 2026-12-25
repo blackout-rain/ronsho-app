@@ -50,9 +50,14 @@ final class HomeAppTests: XCTestCase {
             shot("02_share_\(n)")
         }
         must(safari, ["Add to Home Screen"], "ホーム画面に追加").tap()
-        sleep(2)
+        // 題名とアイコンを読み終わるまで「Add」は押せない（薄い色）
+        let add = safari.buttons["Add"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: add)
+        let waited = XCTWaiter().wait(for: [ready], timeout: 90)
         shot("03_add"); dump(safari, "03_add")
-        must(safari, ["Add"], "追加").tap()
+        XCTAssertEqual(waited, .completed, "「Add」が押せるようにならない")
+        add.tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 20), "追加の画面が閉じない")
         sleep(3)
         XCUIDevice.shared.press(.home)
         sleep(2)
