@@ -1210,10 +1210,13 @@ button:focus-visible {
 }
 input[type=file] { display:none; }
 .tabs { margin-bottom: 20px; }
-/* v35.8：iPad のホーム画面アプリは、スクロール中に時計の帯の下（安全領域の外）までぼかしをかけ、タブの1段目が隠れる。
-   その分（--tabs-edge）だけ下げて止め、空いた所は地の色で埋める。安全領域が無い画面（パソコンなど）は 0 */
-:root { --tabs-edge: min(32px, calc(env(safe-area-inset-top, 0px) * 2)); }
-.tabs.tabsStuck::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--tabs-edge); background: var(--bg); }
+/* v35.9：iPad のホーム画面アプリは、時計の帯の下から画面が始まり（env(safe-area-inset-top) は 0）、スクロール中はそこからさらに
+   約32px 下までぼかしがかかって、タブの1段目が隠れる。その分（--tabs-edge）だけ下げて止める。ホーム画面アプリかは js/init.js が見分けて
+   html に iosHomeApp を付ける（v35.8 は env() から決めたので 0 のままで効かなかった）。ほかの画面では 0。
+   空いた所と、時計の帯の後ろ（画面の上端より上 60px）は地の色で埋める */
+:root { --tabs-edge: 0px; }
+:root.iosHomeApp { --tabs-edge: 36px; }
+.tabs.tabsStuck::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: calc(var(--tabs-edge) + 60px); background: var(--bg); }
 /* v35.5：タブの帯は画面の上に貼り付ける（下にスクロールしても見える）。帯の高さは --tabs-h（js/init.js が測る）で、
    ほかの上に貼り付く部分（書くの道具の帯・解答中のタイマーなど）はその下に止める。body の余白（40px）まで地の色で埋める */
 .tabs {

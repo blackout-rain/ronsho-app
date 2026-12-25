@@ -103,7 +103,8 @@ function writeHistRecord(ent, op, now) {
   if (op === 'edit' && last && (last.op === 'edit' || last.op === 'new') && writeHistDayKey(Number(last.at) || 0) === writeHistDayKey(now)) {
     Object.assign(last, snap, { at: Math.max(now, (Number(last.at) || 0) + 1) });
   } else {
-    list.push(Object.assign({ id: writeHistNewId(), at: now, op: op }, snap));
+    // 前の版と同じミリ秒だと並びが id（乱数）で決まり、入れ替わることがあるので、必ず前の版より後にする
+    list.push(Object.assign({ id: writeHistNewId(), at: Math.max(now, (last ? Number(last.at) || 0 : 0) + 1), op: op }, snap));
   }
   all[hid] = writeHistTrim(list);
   writeHistSave(all);
