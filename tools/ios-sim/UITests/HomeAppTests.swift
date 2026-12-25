@@ -41,8 +41,13 @@ final class HomeAppTests: XCTestCase {
         }
         shot("01_safari")
         if !title.exists { dump(safari, "NG_読み込み"); XCTFail("アプリのページが読み込めない") }
-        must(safari, ["ShareButton", "Share"], "共有").tap()
-        sleep(3)
+        // 起動したばかりだと、押しても共有の画面が開かないことがあるので、開くまで押し直す
+        for n in 1...4 {
+            must(safari, ["ShareButton", "Share"], "共有").tap()
+            if find(safari, ["View More", "Add to Home Screen"], wait: 15) != nil { break }
+            print("MEASURE 共有を押し直し \(n)")
+        }
+        sleep(1)
         shot("02_share"); dump(safari, "02_share")
         for n in 1...3 where find(safari, ["Add to Home Screen"], wait: 2) == nil {
             if let more = find(safari, ["View More"], wait: 1) { more.tap() } else { safari.swipeUp() }
@@ -65,63 +70,92 @@ final class HomeAppTests: XCTestCase {
         XCTAssertTrue(springboard.icons["論証集"].waitForExistence(timeout: 10), "ホーム画面に「論証集」が無い")
     }
 
+    /// ページ自身が 0.5 秒ごとに知らせてくる、今の様子（tools/ios-sim/site.js が page.json に書く）
+    struct Page: Decodable {
+        let scroll: Double, page: String, offset: Double, row1: [Double], row2: [Double], other: [Double]
+        /// 画面の上での位置（ページは時計の帯の下から始まるので、その分を足す）
+        func frame(_ r: [Double]) -> CGRect { CGRect(x: r[0], y: r[1] + offset, width: r[2], height: r[3]) }
+    }
+    /// 条件に合う知らせが来るまで待つ。古い知らせ（2秒より前）は使わない
+    func page(wait: TimeInterval, _ ok: (Page) -> Bool = { _ in true }) -> Page? {
+        let file = URL(fileURLWithPath: "\(dir)/page.json"), end = Date().addingTimeInterval(wait)
+        repeat {
+            if let at = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date, at.timeIntervalSinceNow > -2,
+               let data = try? Data(contentsOf: file), let p = try? JSONDecoder().decode(Page.self, from: data), ok(p) { return p }
+            usleep(300_000)
+        } while Date() < end
+        return nil
+    }
+    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
     /// ホーム画面から開き、長いページ（⚙️ その他）を下にスクロールして撮る。SHOT_NAME は写真の名前の頭
     func test2_scroll() {
         let name = env["SHOT_NAME"] ?? "now"
+        // 起動したばかりだと、開く・押す・なぞるのどれも効かないことがあるので、効いたのを確かめて進む
+        // 開いても白いまま（ページを1つも求めに来ない）のことがある。同じテストの中で開き直しても変わらず、テストごと起動し直すと開くので、
+        // 早めにあきらめて run.sh の測り直しに任せる
+        openFromHome(name)
+        let now = page(wait: 60)
+        shot("\(name)_1_開いた所")
+        XCTAssertNotNil(now, "ホーム画面から開いても、ページの知らせが来ない")
+        for n in 1...5 {
+            guard let p = page(wait: 10) else { continue }
+            if p.page == "settingsPage" { break }
+            if n > 1 { print("MEASURE タブを押し直し \(n)") }
+            let f = p.frame(p.other)
+            point(f.midX, f.midY).tap()
+            _ = page(wait: 8) { $0.page == "settingsPage" }
+        }
+        shot("\(name)_2_その他")
+        XCTAssertNotNil(page(wait: 5) { $0.page == "settingsPage" }, "「その他」に切り替わらない")
+        // タブの帯が上に貼り付くまでなぞる（貼り付かないまま測ると、必ず合格になってしまう）
+        for n in 1...5 where page(wait: 5, { $0.scroll > 300 }) == nil {
+            if n > 1 { print("MEASURE なぞり直し \(n)") }
+            let h = springboard.frame.height, x = springboard.frame.width * 0.97
+            point(x, h * 0.8).press(forDuration: 0.05, thenDragTo: point(x, h * 0.35))
+        }
+        sleep(3) // 勢いが止まり、スクロールバーが消えるまで
+        shot("\(name)_3_スクロール")
+        guard let p = page(wait: 5, { $0.scroll > 300 }) else { return XCTFail("スクロールしていない") }
+        let row1 = p.frame(p.row1), row2 = p.frame(p.row2)
+        XCTAssertLessThan(row1.minY, 120, "タブの帯が上に貼り付いていない")
+        // 1段目の字が、2段目と同じくらいくっきりしているか（iPad が時計の帯の下にかけるぼかしに隠れていないか）
+        let up = sharpness(row1), down = sharpness(row2)
+        XCTAssertGreaterThan(down, 80, "2段目の字が測れていない（場所がずれているか、何かに隠れている）")
+        let ratio = Double(up) / Double(max(down, 1))
+        print("MEASURE \(name)：1段目の上端 \(Int(row1.minY.rounded()))px・くっきり度 \(up)／2段目 \(down)＝\(String(format: "%.2f", ratio))")
+        if env["SHOT_CHECK"] == "1" { XCTAssertGreaterThan(ratio, 0.7, "タブの1段目がぼけている") }
+    }
+
+    /// ホーム画面の「論証集」を押す
+    func openFromHome(_ name: String) {
         XCUIDevice.shared.press(.home)
         sleep(2)
         // 1度開くと Dock の「最近使ったアプリ」にも出て2つになるので、押せる方を選ぶ
         let icons = springboard.icons.matching(identifier: "論証集")
-        var icon: XCUIElement?
         for _ in 0..<4 {
-            icon = icons.allElementsBoundByIndex.first { $0.isHittable }
-            if icon != nil { break }
+            if let icon = icons.allElementsBoundByIndex.first(where: { $0.isHittable }) { icon.tap(); return }
             springboard.swipeLeft(); sleep(1)
         }
-        guard let icon else { shot("NG_\(name)_アイコン"); return XCTFail("ホーム画面の「論証集」が押せない") }
-        icon.tap()
-        sleep(6)
-        shot("\(name)_1_開いた所")
-        dump(webapp, "\(name)_webapp"); dump(springboard, "\(name)_springboard")
-        let tab = NSPredicate(format: "label CONTAINS %@", "その他")
-        let hit = [webapp, springboard, safari].lazy.map { $0.descendants(matching: .any).matching(tab).firstMatch }.first { $0.waitForExistence(timeout: 5) }
-        XCTAssertNotNil(hit, "「その他」のタブが見つからない")
-        hit?.tap()
-        sleep(1)
-        shot("\(name)_2_その他")
-        // タブの帯が上に貼り付くまでなぞる（なぞりが効かないことがある。貼り付かないまま測ると、必ず合格になってしまう）
-        let first = webapp.buttons.matching(NSPredicate(format: "label CONTAINS %@", "論証一覧")).firstMatch
-        let before = first.frame.minY
-        for n in 0..<4 where first.frame.minY > 100 {
-            if n % 2 == 0 {
-                let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.8))
-                from.press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.35)))
-            } else { webapp.swipeUp() }
-            sleep(2)
-        }
-        shot("\(name)_3_スクロール")
-        XCTAssertLessThan(first.frame.minY, 100, "スクロールしていない（はじめ \(before)）")
-        // 1段目の字が、2段目と同じくらいくっきりしているか（iPad が時計の帯の下にかけるぼかしに隠れていないか）
-        let up = sharpness(of: "論証一覧"), down = sharpness(of: "過去問ログ")
-        let ratio = down.edge > 0 ? Double(up.edge) / Double(down.edge) : 0
-        print("MEASURE \(name)：1段目の上端 \(up.top)px・くっきり度 \(up.edge)／2段目 \(down.edge)＝\(String(format: "%.2f", ratio))")
-        if env["SHOT_CHECK"] == "1" { XCTAssertGreaterThan(ratio, 0.7, "タブの1段目がぼけている") }
+        shot("NG_\(name)_アイコン")
+        XCTFail("ホーム画面の「論証集」が押せない")
     }
 
-    /// タブの中で、横に隣り合う点の明るさの差がいちばん大きい所（字の縁）。ぼけるほど小さい
-    func sharpness(of tab: String) -> (top: CGFloat, edge: Int) {
-        let frame = webapp.buttons.matching(NSPredicate(format: "label CONTAINS %@", tab)).firstMatch.frame
-        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return (frame.minY, 0) }
+    /// 枠の中で、横に隣り合う点の明るさの差がいちばん大きい所（字の縁）。ぼけるほど小さい
+    func sharpness(_ frame: CGRect) -> Int {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return 0 }
         let scale = CGFloat(image.width) / springboard.frame.width
         // 絵文字を除いた、字の所だけ
         let area = CGRect(x: (frame.minX + frame.width * 0.35) * scale, y: (frame.minY + 6) * scale, width: frame.width * 0.55 * scale, height: (frame.height - 12) * scale).integral
-        guard let part = image.cropping(to: area) else { return (frame.minY, 0) }
+        guard let part = image.cropping(to: area) else { return 0 }
         let w = part.width, h = part.height
         var gray = [UInt8](repeating: 0, count: w * h)
         let context = CGContext(data: &gray, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
         context?.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
         var edge = 0
         for y in 0..<h { for x in 1..<w { edge = max(edge, abs(Int(gray[y * w + x]) - Int(gray[y * w + x - 1]))) } }
-        return (frame.minY, edge)
+        return edge
     }
 }

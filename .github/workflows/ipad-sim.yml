@@ -16,7 +16,7 @@ permissions:
 jobs:
   sim:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,7 +25,7 @@ jobs:
         env:
           # ぼかしなどの見た目は iPadOS の版で違う（26.5 では実機のぼかしが出なかった）。実機の版に合わせる
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-          RUNTIME: iOS27.2
+          RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-27-2
           COMPARE: ${{ inputs.compare }}
         run: |
           if [ -n "$COMPARE" ]; then
@@ -38,7 +38,7 @@ jobs:
         if: always()
         run: |
           cd tools/ios-sim/out
-          for f in *.png; do sips -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null; done
+          for f in *.png; do [ -e "$f" ] || { echo "写真なし"; exit 0; }; sips -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null; done
           echo "SHOTS_BEGIN"; COPYFILE_DISABLE=1 tar --no-xattrs -czf - *.jpg *.txt | base64 -b 900; echo; echo "SHOTS_END"
       - uses: actions/upload-artifact@v4
         if: always()
