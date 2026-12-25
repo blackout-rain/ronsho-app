@@ -25,7 +25,7 @@ jobs:
         env:
           # ぼかしなどの見た目は iPadOS の版で違う（26.5 では実機のぼかしが出なかった）。実機の版に合わせる
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-          RUNTIME: iOS27.2
+          RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-27-2
           COMPARE: ${{ inputs.compare }}
         run: |
           if [ -n "$COMPARE" ]; then

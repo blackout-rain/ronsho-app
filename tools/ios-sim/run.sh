@@ -7,7 +7,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="$HERE/out"; BUILD="$HERE/build"
 DEVICE="${DEVICE:-iPad mini (A17 Pro)}" # 画面の大きさ 744×1133
-RUNTIME="${RUNTIME:-}"                   # 例：iOS27.2（空なら Xcode に任せる）
+# iPadOS の版。空なら Xcode に任せる。「iOS27.2」のような短い名前は使わない：同じ 27.2 に特定の iPhone 専用の版もあり、
+# そちらが選ばれると iPad を作れない（Incompatible device）。xcrun simctl list runtimes の右端の名前で指定する
+RUNTIME="${RUNTIME:-}"
 export PORT="${PORT:-8080}"
 rm -rf "$OUT" "$BUILD"; mkdir -p "$OUT" "$BUILD"
 command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen
@@ -20,14 +22,8 @@ serve() { # 同じ番地で配信するフォルダを入れ替える（ホー�
   curl -sS --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
 }
 serve "$ROOT"
-# 起動したばかりの Mac は、iPadOS の一覧を読み終わるまで「Incompatible device」で断ることがあるので、読ませてから作り、だめなら待って作り直す
 xcrun simctl list runtimes | grep iOS
-UDID=
-for n in 1 2 3 4 5 6; do
-  UDID="$(xcrun simctl create ronsho-test "$DEVICE" ${RUNTIME:+"$RUNTIME"})" && break
-  echo "シミュレータを作り直す（$n）"; sleep 10
-done
-[ -n "$UDID" ] || { echo "シミュレータを作れない：$DEVICE $RUNTIME"; xcrun simctl list devicetypes | grep iPad; kill $SERVER; exit 1; }
+UDID="$(xcrun simctl create ronsho-test "$DEVICE" ${RUNTIME:+"$RUNTIME"})"
 trap 'kill $SERVER 2>/dev/null; xcrun simctl shutdown "$UDID" 2>/dev/null; xcrun simctl delete "$UDID"' EXIT
 xcrun simctl boot "$UDID"
 # 起動を待つ間に組み立てる
