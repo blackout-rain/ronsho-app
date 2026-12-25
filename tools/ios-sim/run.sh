@@ -20,7 +20,14 @@ serve() { # 同じ番地で配信するフォルダを入れ替える（ホー�
   curl -sS --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
 }
 serve "$ROOT"
-UDID="$(xcrun simctl create ronsho-test "$DEVICE" ${RUNTIME:+"$RUNTIME"})"
+# 起動したばかりの Mac は、iPadOS の一覧を読み終わるまで「Incompatible device」で断ることがあるので、読ませてから作り、だめなら待って作り直す
+xcrun simctl list runtimes | grep iOS
+UDID=
+for n in 1 2 3 4 5 6; do
+  UDID="$(xcrun simctl create ronsho-test "$DEVICE" ${RUNTIME:+"$RUNTIME"})" && break
+  echo "シミュレータを作り直す（$n）"; sleep 10
+done
+[ -n "$UDID" ] || { echo "シミュレータを作れない：$DEVICE $RUNTIME"; xcrun simctl list devicetypes | grep iPad; kill $SERVER; exit 1; }
 trap 'kill $SERVER 2>/dev/null; xcrun simctl shutdown "$UDID" 2>/dev/null; xcrun simctl delete "$UDID"' EXIT
 xcrun simctl boot "$UDID"
 # 起動を待つ間に組み立てる
