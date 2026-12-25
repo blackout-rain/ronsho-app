@@ -20,7 +20,8 @@ xcodebuild build-for-testing -quiet -project "$BUILD/RonshoSim.xcodeproj" -schem
 xcrun simctl bootstatus "$UDID" -b | tail -1
 xcrun simctl list devices booted
 wait $BUILDING
+curl -sS -o /dev/null -w "サーバー %{http_code}\n" "http://localhost:$PORT/ronsho-app/"
 xcrun simctl openurl "$UDID" "http://localhost:$PORT/ronsho-app/"
 sleep 8
-TEST_RUNNER_SHOT_DIR="$OUT" xcodebuild test-without-building -project "$BUILD/RonshoSim.xcodeproj" -scheme UITests -destination "id=$UDID" -derivedDataPath "$BUILD/dd" -parallel-testing-enabled NO 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|Test Case|\*\*|t =" || true
+TEST_RUNNER_SHOT_DIR="$OUT" xcodebuild test-without-building -project "$BUILD/RonshoSim.xcodeproj" -scheme UITests -destination "id=$UDID" -derivedDataPath "$BUILD/dd" -parallel-testing-enabled NO 2>&1 | tee "$OUT/xcodebuild.log" | grep --line-buffered -E "MEASURE|error:|Test Case|\*\*" || true
 grep -q "TEST EXECUTE SUCCEEDED" "$OUT/xcodebuild.log"

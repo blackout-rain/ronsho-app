@@ -32,23 +32,30 @@ final class HomeAppTests: XCTestCase {
 
     func testHomeScreenApp() {
         safari.activate()
-        sleep(3)
+        // 起動したばかりのシミュレータは重く、読み込みが時間切れになることがあるので、出るまで読み直す
+        let title = safari.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "論証集アプリ")).firstMatch
+        for n in 1...6 where !title.waitForExistence(timeout: 20) {
+            print("MEASURE 読み直し \(n)")
+            if let r = find(safari, ["ReloadButton", "StopButton"], wait: 2) { r.tap() }
+        }
         shot("01_safari")
+        if !title.exists { dump(safari, "NG_読み込み"); XCTFail("アプリのページが読み込めない") }
         must(safari, ["ShareButton", "Share"], "共有").tap()
-        sleep(2)
+        sleep(3)
         shot("02_share"); dump(safari, "02_share")
-        if find(safari, ["Add to Home Screen"], wait: 3) == nil {
-            if let more = find(safari, ["View More", "More"], wait: 2) { more.tap(); sleep(1) } else { safari.swipeUp() }
-            shot("02b_share")
+        for n in 1...3 where find(safari, ["Add to Home Screen"], wait: 2) == nil {
+            if let more = find(safari, ["View More", "More"], wait: 1) { more.tap() } else { safari.swipeUp() }
+            sleep(1)
+            shot("02_share_\(n)")
         }
         must(safari, ["Add to Home Screen"], "ホーム画面に追加").tap()
         sleep(2)
-        shot("03_add")
+        shot("03_add"); dump(safari, "03_add")
         must(safari, ["Add"], "追加").tap()
         sleep(3)
         XCUIDevice.shared.press(.home)
         sleep(2)
-        shot("04_home")
+        shot("04_home"); dump(springboard, "04_home")
         must(springboard, ["論証集"], "アイコン").tap()
         sleep(5)
         shot("05_top")
