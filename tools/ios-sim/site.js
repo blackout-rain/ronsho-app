@@ -31,6 +31,8 @@ if (navigator.standalone) setInterval(() => {
 
 http.createServer((req, res) => {
   const p = (req.url || '').split('?')[0];
+  // いつ何を求められたかの記録（ページが開かないときに、ここまで届いていたかを見る）
+  if (p !== BASE + '__sim') fs.appendFileSync(path.join(out, 'requests.txt'), `${new Date().toISOString().slice(11, 23)} ${req.method} ${p}\n`);
   const use = /^\/use\/(\d+)$/.exec(p);
   if (use) {
     site = sites[Number(use[1])] || site;

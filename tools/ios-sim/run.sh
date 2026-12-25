@@ -41,6 +41,12 @@ NG=0
 for i in "${!NAMES[@]}"; do # 不合格にするのは今の版（0番）だけ。ほかの版は見比べるために測る
   xcrun simctl terminate "$UDID" com.apple.webapp 2>/dev/null || true
   curl -sS "http://localhost:$PORT/use/$i"
-  run_test test2_scroll "${NAMES[$i]}" $((i == 0)) || NG=1
+  # 「ぼけていた」はやり直さない。「測れなかった」（混んだ Mac で、初めて開いたときに白いままになるなど）だけ、2回まで測り直す
+  for try in 1 2 3; do
+    run_test test2_scroll "${NAMES[$i]}" $((i == 0)) && break
+    if [ $try = 3 ] || grep -q "タブの1段目がぼけている" "$BUILD/test2_scroll_${NAMES[$i]}.log"; then NG=1; break; fi
+    echo "MEASURE ${NAMES[$i]}：測れなかったので、測り直す（$try）"
+    xcrun simctl terminate "$UDID" com.apple.webapp 2>/dev/null || true
+  done
 done
 exit $NG
