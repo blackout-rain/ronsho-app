@@ -1210,15 +1210,19 @@ button:focus-visible {
 }
 input[type=file] { display:none; }
 .tabs { margin-bottom: 20px; }
+/* v35.8：iPad のホーム画面アプリは、スクロール中に時計の帯の下（安全領域の外）までぼかしをかけ、タブの1段目が隠れる。
+   その分（--tabs-edge）だけ下げて止め、空いた所は地の色で埋める。安全領域が無い画面（パソコンなど）は 0 */
+:root { --tabs-edge: min(32px, calc(env(safe-area-inset-top, 0px) * 2)); }
+.tabs.tabsStuck::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--tabs-edge); background: var(--bg); }
 /* v35.5：タブの帯は画面の上に貼り付ける（下にスクロールしても見える）。帯の高さは --tabs-h（js/init.js が測る）で、
    ほかの上に貼り付く部分（書くの道具の帯・解答中のタイマーなど）はその下に止める。body の余白（40px）まで地の色で埋める */
 .tabs {
-  position: sticky; top: 0; z-index: 30; background: var(--bg);
+  position: sticky; top: var(--tabs-edge); z-index: 30; background: var(--bg);
   margin: 0 -40px 20px; padding: max(6px, env(safe-area-inset-top, 0px)) 40px 0;
 }
 .tabs.tabsStuck { box-shadow: 0 4px 10px rgba(0, 40, 100, 0.12); }
 html { scroll-padding-top: calc(var(--tabs-h, 0px) + 8px); }
-@media print { .tabs { position: static; box-shadow: none; } }
+@media print { .tabs { position: static; box-shadow: none; } .tabs.tabsStuck::before { display: none; } }
 .tabBtn {
   padding: 7px 14px;
   margin-right: 5px;
