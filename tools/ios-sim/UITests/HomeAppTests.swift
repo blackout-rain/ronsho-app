@@ -36,7 +36,7 @@ final class HomeAppTests: XCTestCase {
         shot("01_safari")
         must(safari, ["ShareButton", "Share"], "共有").tap()
         sleep(2)
-        shot("02_share")
+        shot("02_share"); dump(safari, "02_share")
         if find(safari, ["Add to Home Screen"], wait: 3) == nil {
             if let more = find(safari, ["View More", "More"], wait: 2) { more.tap(); sleep(1) } else { safari.swipeUp() }
             shot("02b_share")
