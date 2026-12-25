@@ -18,7 +18,8 @@ xcodegen -q -s "$HERE/project.yml" -p "$BUILD" -r "$HERE"
 SERVER=
 serve() { # 同じ番地で配信するフォルダを入れ替える（ホーム画面のアイコンはそのまま使える）
   [ -n "$SERVER" ] && { kill "$SERVER"; wait "$SERVER" 2>/dev/null || true; }
-  node "$1/tools/dev-server/serve.js" & SERVER=$!
+  rm -f "$OUT/page.json"
+  node "$HERE/site.js" "$1" "$OUT" & SERVER=$!
   curl -sS --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:$PORT/ronsho-app/" | grep -o '<title>[^（]*'
 }
 serve "$ROOT"
